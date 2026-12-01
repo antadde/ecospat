@@ -6,7 +6,7 @@
   Evaluation of species distribution models using the pooling procedure
 }
 \description{
-  This function evaluates species distribution models using 100\% of the dataset by pooling the different runs of the cross validation as in Collart et al. 2021
+  Evaluates species distribution models by averaging each observation's held-out predictions across repetitions before calculating performance scores (Collart et al., 2021).
 }
 \usage{
   ecospat.poolingEvaluation(fit,
@@ -44,16 +44,14 @@
   }
 
 \details{
-Because a minimum sample size is needed to evaluate models (see Collart & Guisan,2023; Jiménez-Valverde, 2020), this function uses the approach from Collart et al.(2021), which consists to pool the suitability values of the hold-out data (evaluation dataset) across replicates. As the same data point (presence or absence or background point) is presumably sampled in several replicates, the suitability values for each data point is consequently averaged across replicates where they were sampled. This procedure generates a series of independent suitability values with a size approximately equal (as some data points may not have been sampled by chance in any of the \emph{n} replicates) to that of the number of data point.
+Following Collart et al. (2021), the procedure averages suitability predictions for each observation over the repetitions in which it was held out. For discussion of evaluation with small samples, see Collart & Guisan (2023) and Jiménez-Valverde (2020).
+
+Each observation held out at least once is represented by its mean held-out prediction. Observations never held out are omitted, so pooling does not guarantee coverage of the complete dataset. Averaging does not establish statistical independence or independent external validation. If ensemble weights are estimated from the pooled scores, the weighted ensemble is evaluated using the same pooled observations.
 }
 \value{
-  a list containing:
-  \item{evaluations}{
-  a matrix with the evaluation scores based on the different modelling algorithms and based on the consensus across the modelling algorithms (called here "ensemble")
-  }
-  \item{fit}{
-  a matrix of predicted values resulting from the pooling procedure and used to compute the evaluation scores. The column \emph{resp} is where the species occurs or not
-  }
+A list containing:
+  \item{evaluations}{A matrix of scores for each algorithm, with an additional \code{ensemble} row only when \code{ensembleEvaluation = TRUE}.}
+  \item{fit}{A matrix containing the observed binary response in \code{resp} and the pooled predictions used for scoring. The \code{Fit_ensemble} column is included only when \code{ensembleEvaluation = TRUE}.}
 }
 \references{
 Collart, F., & Guisan, A. (2023). Small to train, small to test: Dealing with low sample size in model evaluation. \emph{Ecological Informatics}. \bold{75}, 102106. \doi{10.1016/j.ecoinf.2023.102106}
@@ -64,9 +62,9 @@ Jiménez-Valverde, A. 2020. Sample size for the evaluation of presence-absence m
 }
 
 \author{
-Flavien Collart \email{flavien.collart@unil.ch}
-
-with contributions of Olivier Broennimann \email{olivier.broennimann@unil.ch}
+Flavien Collart \email{flavien.collart@unil.ch},
+with contributions from Olivier Broennimann \email{olivier.broennimann@unil.ch}
+and Antoine Adde \email{antoine.adde@unil.ch}.
 }
 
 \seealso{

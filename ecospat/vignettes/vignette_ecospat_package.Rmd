@@ -1,5 +1,5 @@
 ---
-title: Vignette ecospat package
+title: Using the ecospat package
 output: 
   pdf_document: 
     toc: yes
@@ -8,19 +8,45 @@ classoption: a4paper
 vignette: >
   %\VignetteIndexEntry{ecospat package}
   %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
 ---
 
-=========================================================
-**Valeria Di Cola, Olivier Broennimann, Blaise Petitpierre, Manuela D'Amen, Frank Breiner & Antoine Guisan**
-##### 08 November, 2017
+\newpage
 
-Miscellaneous methods and utilities for spatial ecology analysis, written by current and former members and collaborators of the ecospat group of Antoine Guisan, Department of Ecology and Evolution (DEE) & Institute of Earth Surface Dynamics (IDYST), University of Lausanne, Switzerland.
+**Original authors:** Valeria Di Cola, Olivier Broennimann, Blaise Petitpierre,
+Manuela D'Amen, Frank Breiner and Antoine Guisan.
 
-*ecospat* offers the possibility to perform Pre-modelling Analysis, such as Spatial autocorrelation analysis, MESS (Multivariate Environmental Similarity Surfaces) analyses, Phylogenetic diversity Measures, Biotic Interactions. It also provides functions to complement *biomod2* in preparing the data, calibrating and evaluating (e.g. boyce index) and projecting the models. Complementary analysis based on model predictions (e.g. co-occurrences analyses) are also provided.
+Original vignette: 08 November 2017.
 
-In addition, the *ecospat* package includes Niche Quantification and Overlap functions that were used in Broennimann et al. 2012 and Petitpierre et al. 2012 to quantify climatic niche shifts between the native and invaded ranges of invasive species.
+Updated for ecospat 4.1.4.9000 by Antoine Adde — December 2026.
 
-# Fix UNC issue for Windows build
+The *ecospat* R package provides methods and utilities for spatial ecology,
+developed by members and collaborators of the Ecospat group at the University
+of Lausanne, Switzerland (Department of Ecology and Evolution, DEE, and
+Institute of Earth Surface Dynamics, IDYST).
+
+The package supports several stages of ecological analysis and modelling:
+
+- **Pre-modelling analyses:** spatial autocorrelation, multivariate environmental
+  similarity surfaces (MESS), phylogenetic diversity and biotic interactions.
+- **Species distribution modelling:** ensembles of small models (ESMs) using
+  native GLM, GAM, RF and GBM algorithms, with tools for model evaluation,
+  ensemble construction and spatial projection.
+- **Community modelling and evaluation:** community cross-validation (CCV),
+  supporting full-predictor SDMs, ESMs and hybrid workflows, with binary and
+  probabilistic assessments of community predictions.
+- **Model evaluation and post-modelling analyses:** model performance metrics,
+  including the Boyce index, spatial community predictions and species
+  co-occurrence analyses.
+- **Ecological niche analysis:** niche quantification and overlap, including
+  assessments of climatic niche shifts between native and invaded ranges,
+  as illustrated by Broennimann et al. (2012) and Petitpierre et al. (2012).
+
+The ESM and CCV workflows do not require *biomod2*. Models, predictions and
+evaluation results are returned in memory by default, leaving users free to
+save the outputs they need.
+
+# Getting started
 
 
 ```{r setup, include=FALSE}
@@ -54,14 +80,14 @@ library(ecospat)
 citation("ecospat")
 ```
 
-### Test data for the ecospat library 
+## Test data for the ecospat library
 *ecospat.testData()*
 ```{r Test data for the ecospat library }
 data(ecospat.testData)
 names(ecospat.testData)
 ```
 
-### Test data for the Niche Overlap Analysis
+## Test data for the Niche Overlap Analysis
 *ecospat.testNiche.inv()*
 ```{r Test data for the Niche Overlap Analysis}
 data(ecospat.testNiche.inv)
@@ -71,7 +97,7 @@ names(ecospat.testNiche.nat)
 ```
 
 
-### Test tree for Phylogenetic Diversity Analysis
+## Test tree for Phylogenetic Diversity Analysis
 
 *ecospat.testTree()*
 ```{r Phylogenetic Diversity Analysis}
@@ -383,67 +409,300 @@ CommunityEval<-ecospat.CommunityEval (eval, pred, proba = TRUE, ntir=5,verbose =
 
 ## Spatial Predictions and Projections
 
-### ESM Ensemble of Small Models
+### Ensembles of small models (ESMs)
 
-```{r ESM prep}
-library(biomod2)
+Ensembles of small models (ESMs) combine predictions from multiple species
+distribution models, each fitted to a pair of environmental predictors.
+By limiting the number of predictors in each individual model, ESMs provide
+an alternative to full-predictor models, particularly when occurrence records
+are scarce (Lomba et al., 2010; Breiner et al., 2015).
 
-# species
-# occurrences
+Individual models are combined according to their evaluation performance.
+The following example illustrates the workflow using GLMs, although GAM,
+RF and GBM are also supported.
+
+#### Data preparation
+
+The invaded-range dataset contains a presence–absence response in column 11
+and environmental predictors in columns 3–7. Supply a list with `response`,
+`predictors` and a single `species` name. Responses and predictor rows must
+refer to the same observations in the same order.
+
+```{r esm-data, warning=TRUE}
 data(ecospat.testNiche.inv)
-inv <- ecospat.testNiche.inv
-xy <- inv[,1:2]
-head(xy)
-sp_occ <- inv[11]
-
-# env
-current <- inv[3:7]
-head(current)
-
-## BIOMOD
-t1 <- Sys.time()
-sp<-1
+esm_data <- list(
+  response = ecospat.testNiche.inv[, 11],
+  predictors = ecospat.testNiche.inv[, 3:7],
+  species = names(ecospat.testNiche.inv)[11]
+)
 ```
 
-```{r ESM format}
-### Formating the data with the BIOMOD_FormatingData() function form the package biomod2
+#### Model calibration
 
-myBiomodData <- biomod2::BIOMOD_FormatingData( resp.var = as.numeric(sp_occ[,sp]),
-                                      expl.var = current,
-                                      resp.xy = xy,
-                                      resp.name = colnames(sp_occ)[sp])
+A fixed random seed makes the calibration samples reproducible. Here we use
+two stratified samples, each containing approximately 70% of presences and
+70% of absences for calibration. The remaining observations are held out
+for evaluation. Each predictor pair is also fitted to the full dataset
+for subsequent projection.
+
+The weighting metric specified during model fitting (AUC here) is used by
+default during ensemble construction. In the next step, we explicitly choose
+Somers' D instead.
+
+```{r esm-calibration, warning=TRUE}
+set.seed(4827)
+esm_models <- ecospat.ESM.Modeling(
+  data = esm_data, models = "GLM", NbRunEval = 2, DataSplit = 70,
+  weighting.score = "AUC", parallel = FALSE, modeling.id = "vignette"
+)
 ```
 
-```{r ESM.Modeling, message=FALSE, warning=FALSE}
-### Calibration of simple bivariate models
+#### Ensemble construction and evaluation
 
-# remove insivible(capture.output)) to print output in the console
-# this is just to keep the vignette short
-invisible(capture.output(
-    my.ESM <- ecospat.ESM.Modeling( data=myBiomodData,
-                                models=c('GLM'),
-                                NbRunEval=2,
-                                DataSplit=70,
-                                weighting.score=c("AUC"),
-                                parallel=F)
-  ))
+The predictions of individual bivariate models are combined using weights
+derived from their evaluation scores. Here, we transform the mean held-out
+AUC of each model into Somers' D (twice AUC minus one), retaining only models
+with positive weights.
+
+The resulting ensemble is evaluated separately for each run using held-out
+observations. For the per-run TSS and Kappa scores, the ensemble-level
+classification threshold maximizes sensitivity plus specificity on these
+observations.
+
+Pooled evaluation provides a complementary assessment by averaging predictions
+for each observation across the runs in which it was held out. Observations
+that were never held out are excluded. This procedure does not require
+additional model fitting and does not influence ensemble weights. Because
+held-out observations also inform model weighting, these scores should not
+be interpreted as independent external validation of the selected ensemble.
+
+```{r esm-ensemble, warning=TRUE}
+esm_ensemble <- ecospat.ESM.EnsembleModeling(
+  esm_models, weighting.score = "SomersD", threshold = 0
+)
+esm_ensemble$ESM.evaluations[,
+  c("RUN", "AUC", "SomersD", "TSS", "Kappa", "Boyce")]
 ```
 
-```{r ESM.EnsembleModeling}
-### Evaluation and average of simple bivariate models to ESMs
-my.ESM_EF <- ecospat.ESM.EnsembleModeling(my.ESM,weighting.score=c("SomersD"),threshold=0)
+With only two calibration runs, some observations are never held out.
+The partial-pooling warning therefore reflects incomplete evaluation
+coverage in this example rather than a model fitting failure. All five
+pooled metrics are finite here. Inspect the status, coverage and scores
+together:
+
+```{r esm-pooled, warning=TRUE}
+esm_ensemble$pooled.evaluation$status
+held_out <- rowSums(!esm_models$calib.lines[, c("RUN1", "RUN2")])
+table(held_out_runs = held_out)
+esm_pooled <- esm_ensemble$pooled.evaluation$result
+esm_pooled$ESM.evaluations
 ```
 
-```{r ESM.Projection}
-### Projection of simple bivariate models into new space 
-my.ESM_proj_current <- ecospat.ESM.Projection(ESM.modeling.output=my.ESM,
-                                              new.env=current)
+AUC and Somers' D measure discrimination, whereas the Boyce index assesses
+how the ratio of observed to expected presence frequencies varies along the
+predicted suitability gradient. MaxTSS and MaxKappa are calculated by
+optimizing their respective classification thresholds on the pooled predictions.
+
+In this single-algorithm example, predictor contributions compare the mean
+weights of retained models containing a predictor with those excluding it.
+A ratio above one indicates higher mean weights for models containing that
+predictor. These ratios describe the association between predictor inclusion
+and model performance; they are neither percentages, permutation importance,
+nor independent or causal measures of predictor importance.
+
+```{r esm-contributions, warning=TRUE}
+esm_contributions <- ecospat.ESM.VarContrib(esm_models, esm_ensemble)
+esm_contributions
 ```
 
-```{r ESM.EnsembleProjection}
-### Projection of calibrated ESMs into new space 
-my.ESM_EFproj_current <- ecospat.ESM.EnsembleProjection(ESM.prediction.output=my.ESM_proj_current,
-                                                        ESM.EnsembleModeling.output=my.ESM_EF)
+#### Projection
+
+Once the ensemble weights have been determined, the models fitted to the full
+dataset can be used to predict species suitability under new environmental
+conditions.
+
+Here, we project the models onto the environmental values of the original
+observation sites. The same workflow can be applied to new locations or
+environmental raster layers, provided that predictor names match those used
+for model fitting.
+
+```{r esm-projection, warning=TRUE}
+esm_members <- ecospat.ESM.Projection(
+  esm_models, new.env = esm_data$predictors
+)
+esm_predictions <- ecospat.ESM.EnsembleProjection(
+  ESM.prediction.output = esm_members,
+  ESM.EnsembleModeling.output = esm_ensemble
+)
+head(esm_predictions)
+head(esm_predictions / 1000)
+```
+
+Member predictions are scaled to 0–1000 and rounded before aggregation.
+Dividing ensemble predictions by 1000 gives values between 0 and 1.
+Ensemble projection onto raster predictors returns a `SpatRaster` object.
+
+By default, ESM results are returned in memory without creating a workspace
+or persistent output files. Save only the objects you need:
+
+```{r esm-saving, eval=FALSE}
+# Optional: save the fitted models and ensemble weights
+# saveRDS(list(models = esm_models, ensemble = esm_ensemble),
+#         "esm_results.rds")
+```
+
+For raster ensemble predictions, use `terra::writeRaster()` to save a
+GeoTIFF when needed.
+
+## Community cross-validation (CCV)
+
+Community cross-validation (CCV) uses the same calibration and evaluation
+sites for all species. Unlike independent species-level partitioning, this
+approach allows predictions for multiple species to be assembled and evaluated
+together at shared held-out sites.
+
+CCV therefore supports the evaluation of both individual species models
+and community properties, such as species richness and composition
+(Scherrer et al., 2018, 2020).
+
+For simplicity, the following example uses a single calibration–evaluation
+split. The same workflow can be repeated across multiple partitions.
+
+### Data preparation
+
+We select 96 sites and two species from `ecospat.testData`. The species
+data frame has one presence–absence column per species; the predictor and
+coordinate data frames have two columns each. All three have one row per
+site in the same order. Observed richness varies from site to site.
+
+```{r ccv-data, warning=TRUE}
+data(ecospat.testData)
+set.seed(42)
+ccv_sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
+ccv_species <- ecospat.testData[ccv_sites,
+  c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
+ccv_predictors <- ecospat.testData[ccv_sites, c("ddeg", "mind")]
+ccv_coordinates <- ecospat.testData[ccv_sites, c("long", "lat")]
+table(observed_richness = rowSums(ccv_species))
+```
+
+### Shared calibration and evaluation partitions
+
+The partition matrix contains sites in rows and evaluation runs in columns.
+`TRUE` identifies calibration sites and `FALSE` identifies held-out sites.
+
+Here, we allocate 75% of sites to calibration and search for a partition
+that provides at least eight presences and eight absences per species.
+When these requirements cannot be satisfied for all species, the function
+retains a partition satisfying the greatest number of species among those
+considered. Species eligibility is subsequently assessed during model fitting.
+
+```{r ccv-partitions, warning=TRUE}
+ccv_folds <- ecospat.CCV.createDataSplitTable(
+  NbRunEval = 1, DataSplit = 75, validation.method = "split-sample",
+  NbSites = nrow(ccv_species), sp.data = ccv_species,
+  minNbPresences = 8, minNbAbsences = 8
+)
+# Name the run returned by the species-constrained partition search.
+colnames(ccv_folds) <- "_allData_RUN1"
+table(calibration = ccv_folds[, 1])
+```
+
+### Species modelling
+
+Species can be modelled using SDMs that include all supplied predictors,
+ESMs, or a combination of the two, depending on the calibration data:
+
+- `ESM = "NO"`: fit full-predictor SDMs for eligible species.
+- `ESM = "ALL"`: fit ESMs for eligible species.
+- `ESM = "YES"`: fit full-predictor SDMs where possible and ESMs for species
+  meeting only the bivariate calibration requirements.
+
+Both presences and absences must meet the minimum count in each calibration
+run. The minimum per response class is `minNbPredictors` multiplied by the
+number of predictors for SDMs, or by two for ESMs. In this example, the
+two-predictor GLMs require at least four presences and four absences.
+This modelling requirement is separate from the constraints used to select
+the partition above. Setting `VarImport = 0` skips permutation importance
+to keep the example quick.
+
+```{r ccv-models, warning=TRUE}
+ccv_models <- ecospat.CCV.modeling(
+  sp.data = ccv_species, env.data = ccv_predictors, xy = ccv_coordinates,
+  DataSplitTable = ccv_folds, minNbPredictors = 2,
+  ESM = "NO", models.sdm = "GLM", VarImport = 0,
+  modeling.id = "vignette-ccv"
+)
+```
+
+### Species-level evaluation
+
+Species-level evaluation compares predictions with observed presences and
+absences across the held-out sites for each species. AUC measures
+discrimination, TSS is sensitivity plus specificity minus one, and Kappa
+measures agreement adjusted for chance. In this full-predictor SDM example,
+TSS and Kappa use their respective species-specific cutoffs selected from
+calibration predictions.
+
+```{r ccv-species-evaluation, warning=TRUE}
+ccv_models$singleSpecies.ensembleEvaluationScore[, , 1]
+```
+
+### Community-level evaluation
+
+Binary community evaluation converts continuous species predictions into
+presence–absence predictions. In this example, species with predicted
+probabilities greater than or equal to 0.5 are classified as present.
+
+Richness deviation measures the difference between predicted and observed
+species richness, with positive values indicating overprediction. Sørensen
+similarity measures agreement in species composition, with a value of one
+indicating identical predicted and observed communities.
+
+Unlike species-level evaluation metrics, these community metrics quantify
+prediction performance across modelled species within each site.
+We inspect the held-out sites below.
+
+```{r ccv-binary, warning=TRUE}
+ccv_binary <- ecospat.CCV.communityEvaluation.bin(
+  ccv_models, thresholds = "FIXED", fix.threshold = 0.5,
+  community.metrics = c("SR.deviation", "Sorensen")
+)
+ccv_evaluation_sites <- !ccv_folds[, 1]
+head(ccv_binary$CommunityEvaluationMetrics.EvaluationSites[
+  ccv_evaluation_sites, "FIXED", , 1])
+```
+
+Probabilistic community evaluation retains continuous species predictions
+without applying a binary threshold. Expected richness (`SR.mean`) is
+calculated as the sum of predicted species probabilities, and richness
+deviation (`SR.dev`) is the difference between expected and observed richness.
+
+Community AUC evaluates whether species observed at a site receive higher
+predicted values than species that are absent. It is therefore calculated
+across species within a site, rather than across sites for an individual
+species. Community AUC is undefined when all modelled species are present
+or all are absent.
+
+The calculation of the richness probability distribution assumes independent
+Bernoulli occurrences conditional on the predicted probabilities.
+
+```{r ccv-probabilistic, warning=TRUE}
+ccv_probabilistic <- ecospat.CCV.communityEvaluation.prob(
+  ccv_models, community.metrics = c("SR.deviation", "community.AUC")
+)
+head(ccv_probabilistic$CommunityEvaluationMetrics.EvaluationSites[
+  ccv_evaluation_sites,
+  c("SR.obs", "SR.mean", "SR.dev", "Community.AUC"), 1])
+```
+
+All CCV results remain in memory; these functions neither create output
+directories or archives nor change the working directory. For optional saving:
+
+```{r ccv-saving, eval=FALSE}
+# saveRDS(ccv_models, "ccv_models.rds")
+# saveRDS(ccv_binary, "ccv_binary.rds")
+# saveRDS(ccv_probabilistic, "ccv_probabilistic.rds")
 ```
 
 ## Spatial prediction of communities 

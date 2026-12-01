@@ -1,9 +1,9 @@
 \name{ecospat.rcls.grd}
 \alias{ecospat.rcls.grd}
 
-\title{Reclassifying grids function}
+\title{Reclassify a raster into equal-width classes}
 
-\description{Function for reclassifying grid files to get a combined statification from more than one grid}
+\description{Function for reclassifying grid files to get a combined stratification from more than one grid}
 
 \usage{ecospat.rcls.grd(in_grid,no.classes)
 }
@@ -19,27 +19,21 @@ This function reclassifies the input grid into a number of new classes that the 
 Returns a reclassified SpatRaster object
 }
 \author{
-Achilleas Psomas \email{achilleas.psomas@wsl.ch} and Niklaus E. Zimmermann \email{niklaus.zimmermann@wsl.ch}
+Achilleas Psomas \email{achilleas.psomas@wsl.ch} and Niklaus E. Zimmermann \email{niklaus.zimmermann@wsl.ch},
+with contributions from Flavien Collart and Antoine Adde \email{antoine.adde@unil.ch}.
 }
 
 \examples{
+# Two synthetic gradients on the same small grid.
+climate <- terra::rast(nrows = 12, ncols = 12, nlyrs = 2,
+                       xmin = 0, xmax = 12, ymin = 0, ymax = 12,
+                       crs = "EPSG:2056")
+terra::values(climate) <- cbind(rep((1:12)^2, 12), rep(1:12, each = 12))
+names(climate) <- c("gradient", "trend")
+class.x <- ecospat.rcls.grd(climate[[1]], 3)
+class.y <- ecospat.rcls.grd(climate[[2]], 3)
+strata <- 10 * class.x + class.y
 
-library(terra)
-library(classInt)
-library(biomod2)
-
-data("bioclim_current")
-bioclim_current <- terra::rast(bioclim_current)
-bio3 <- bioclim_current[["bio3"]]
-bio12 <- bioclim_current[["bio12"]]
-
-B3.rcl<-ecospat.rcls.grd(bio3,9) 
-B12.rcl<-ecospat.rcls.grd(bio12,9)
-B3B12.comb <- B12.rcl+B3.rcl*10
-
-# Plotting a histogram of the classes
-hist(B3B12.comb,breaks=100,col=heat.colors(88)) 
-# Plotting the new SpatRaster (9x9 classes)
-plot(B3B12.comb,col=rev(rainbow(88)),main="Stratified map") 
-
+terra::hist(strata, breaks = 30, col = "grey")
+terra::plot(strata, col = rev(rainbow(9)), main = "Stratified map")
 }

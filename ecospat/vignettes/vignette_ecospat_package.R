@@ -221,60 +221,107 @@ pred<-ecospat.testData[c(73:92)]
 CommunityEval<-ecospat.CommunityEval (eval, pred, proba = TRUE, ntir=5,verbose = T)
 
 
-## ----ESM prep-----------------------------------------------------------------
-library(biomod2)
-
-# species
-# occurrences
+## ----esm-data, warning=TRUE---------------------------------------------------
 data(ecospat.testNiche.inv)
-inv <- ecospat.testNiche.inv
-xy <- inv[,1:2]
-head(xy)
-sp_occ <- inv[11]
+esm_data <- list(
+  response = ecospat.testNiche.inv[, 11],
+  predictors = ecospat.testNiche.inv[, 3:7],
+  species = names(ecospat.testNiche.inv)[11]
+)
 
-# env
-current <- inv[3:7]
-head(current)
+## ----esm-calibration, warning=TRUE--------------------------------------------
+set.seed(4827)
+esm_models <- ecospat.ESM.Modeling(
+  data = esm_data, models = "GLM", NbRunEval = 2, DataSplit = 70,
+  weighting.score = "AUC", parallel = FALSE, modeling.id = "vignette"
+)
 
-## BIOMOD
-t1 <- Sys.time()
-sp<-1
+## ----esm-ensemble, warning=TRUE-----------------------------------------------
+esm_ensemble <- ecospat.ESM.EnsembleModeling(
+  esm_models, weighting.score = "SomersD", threshold = 0
+)
+esm_ensemble$ESM.evaluations[,
+  c("RUN", "AUC", "SomersD", "TSS", "Kappa", "Boyce")]
 
-## ----ESM format---------------------------------------------------------------
-### Formating the data with the BIOMOD_FormatingData() function form the package biomod2
+## ----esm-pooled, warning=TRUE-------------------------------------------------
+esm_ensemble$pooled.evaluation$status
+held_out <- rowSums(!esm_models$calib.lines[, c("RUN1", "RUN2")])
+table(held_out_runs = held_out)
+esm_pooled <- esm_ensemble$pooled.evaluation$result
+esm_pooled$ESM.evaluations
 
-myBiomodData <- biomod2::BIOMOD_FormatingData( resp.var = as.numeric(sp_occ[,sp]),
-                                      expl.var = current,
-                                      resp.xy = xy,
-                                      resp.name = colnames(sp_occ)[sp])
+## ----esm-contributions, warning=TRUE------------------------------------------
+esm_contributions <- ecospat.ESM.VarContrib(esm_models, esm_ensemble)
+esm_contributions
 
-## ----ESM.Modeling, message=FALSE, warning=FALSE-------------------------------
-### Calibration of simple bivariate models
+## ----esm-projection, warning=TRUE---------------------------------------------
+esm_members <- ecospat.ESM.Projection(
+  esm_models, new.env = esm_data$predictors
+)
+esm_predictions <- ecospat.ESM.EnsembleProjection(
+  ESM.prediction.output = esm_members,
+  ESM.EnsembleModeling.output = esm_ensemble
+)
+head(esm_predictions)
+head(esm_predictions / 1000)
 
-# remove insivible(capture.output)) to print output in the console
-# this is just to keep the vignette short
-invisible(capture.output(
-    my.ESM <- ecospat.ESM.Modeling( data=myBiomodData,
-                                models=c('GLM'),
-                                NbRunEval=2,
-                                DataSplit=70,
-                                weighting.score=c("AUC"),
-                                parallel=F)
-  ))
+## ----esm-saving, eval=FALSE---------------------------------------------------
+# # Optional: save the fitted models and ensemble weights
+# # saveRDS(list(models = esm_models, ensemble = esm_ensemble),
+# #         "esm_results.rds")
 
-## ----ESM.EnsembleModeling-----------------------------------------------------
-### Evaluation and average of simple bivariate models to ESMs
-my.ESM_EF <- ecospat.ESM.EnsembleModeling(my.ESM,weighting.score=c("SomersD"),threshold=0)
+## ----ccv-data, warning=TRUE---------------------------------------------------
+data(ecospat.testData)
+set.seed(42)
+ccv_sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
+ccv_species <- ecospat.testData[ccv_sites,
+  c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
+ccv_predictors <- ecospat.testData[ccv_sites, c("ddeg", "mind")]
+ccv_coordinates <- ecospat.testData[ccv_sites, c("long", "lat")]
+table(observed_richness = rowSums(ccv_species))
 
-## ----ESM.Projection-----------------------------------------------------------
-### Projection of simple bivariate models into new space 
-my.ESM_proj_current <- ecospat.ESM.Projection(ESM.modeling.output=my.ESM,
-                                              new.env=current)
+## ----ccv-partitions, warning=TRUE---------------------------------------------
+ccv_folds <- ecospat.CCV.createDataSplitTable(
+  NbRunEval = 1, DataSplit = 75, validation.method = "split-sample",
+  NbSites = nrow(ccv_species), sp.data = ccv_species,
+  minNbPresences = 8, minNbAbsences = 8
+)
+# Name the run returned by the species-constrained partition search.
+colnames(ccv_folds) <- "_allData_RUN1"
+table(calibration = ccv_folds[, 1])
 
-## ----ESM.EnsembleProjection---------------------------------------------------
-### Projection of calibrated ESMs into new space 
-my.ESM_EFproj_current <- ecospat.ESM.EnsembleProjection(ESM.prediction.output=my.ESM_proj_current,
-                                                        ESM.EnsembleModeling.output=my.ESM_EF)
+## ----ccv-models, warning=TRUE-------------------------------------------------
+ccv_models <- ecospat.CCV.modeling(
+  sp.data = ccv_species, env.data = ccv_predictors, xy = ccv_coordinates,
+  DataSplitTable = ccv_folds, minNbPredictors = 2,
+  ESM = "NO", models.sdm = "GLM", VarImport = 0,
+  modeling.id = "vignette-ccv"
+)
+
+## ----ccv-species-evaluation, warning=TRUE-------------------------------------
+ccv_models$singleSpecies.ensembleEvaluationScore[, , 1]
+
+## ----ccv-binary, warning=TRUE-------------------------------------------------
+ccv_binary <- ecospat.CCV.communityEvaluation.bin(
+  ccv_models, thresholds = "FIXED", fix.threshold = 0.5,
+  community.metrics = c("SR.deviation", "Sorensen")
+)
+ccv_evaluation_sites <- !ccv_folds[, 1]
+head(ccv_binary$CommunityEvaluationMetrics.EvaluationSites[
+  ccv_evaluation_sites, "FIXED", , 1])
+
+## ----ccv-probabilistic, warning=TRUE------------------------------------------
+ccv_probabilistic <- ecospat.CCV.communityEvaluation.prob(
+  ccv_models, community.metrics = c("SR.deviation", "community.AUC")
+)
+head(ccv_probabilistic$CommunityEvaluationMetrics.EvaluationSites[
+  ccv_evaluation_sites,
+  c("SR.obs", "SR.mean", "SR.dev", "Community.AUC"), 1])
+
+## ----ccv-saving, eval=FALSE---------------------------------------------------
+# # saveRDS(ccv_models, "ccv_models.rds")
+# # saveRDS(ccv_binary, "ccv_binary.rds")
+# # saveRDS(ccv_probabilistic, "ccv_probabilistic.rds")
 
 ## ----spatial pred data--------------------------------------------------------
 proba <- ecospat.testData[,73:92]

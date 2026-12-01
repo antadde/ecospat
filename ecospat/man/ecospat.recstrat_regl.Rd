@@ -2,7 +2,7 @@
 \alias{ecospat.recstrat_regl}
 
 \title{
-  Random Ecologically Stratified Sampling of equal numbers
+  Stratified sampling with equal class quotas
 }
 \description{
   This function randomly takes an equal number of samples per class in the stratification layer. 
@@ -15,20 +15,21 @@
     The stratification grid (SpatRaster) to be sampled.
   }
   \item{sample_no}{
-    The total number of pixels to be sampled.
+    Requested total number of sample cells; rounding and per-class availability can change the returned total.
   }
 }
 \details{
   The number of classes in the stratification layer is determined automatically from the integer input map. 
   If the number of pixels in a class is higher than the number of samples, 
-  then a random selection without re-substitution is performed, 
+  then a random selection without replacement is performed,
   otherwise all pixels of that class are selected.
 }
 \value{
-  Returns a dataframe with the selected sampling locations their coordinates and the strata they belong in.
+  Returns a matrix with the selected cells, their coordinates and their strata.
 }
 \author{
-  Achilleas Psomas \email{achilleas.psomas@wsl.ch} and Niklaus E. Zimmermann \email{niklaus.zimmermann@wsl.ch}
+Achilleas Psomas \email{achilleas.psomas@wsl.ch} and Niklaus E. Zimmermann \email{niklaus.zimmermann@wsl.ch},
+with contributions from Antoine Adde \email{antoine.adde@unil.ch}.
 }
 
 \seealso{
@@ -36,23 +37,20 @@
   \code{\link{ecospat.rcls.grd}}
 }
 \examples{
+# Two synthetic gradients on the same small grid.
+climate <- terra::rast(nrows = 12, ncols = 12, nlyrs = 2,
+                       xmin = 0, xmax = 12, ymin = 0, ymax = 12,
+                       crs = "EPSG:2056")
+terra::values(climate) <- cbind(rep((1:12)^2, 12), rep(1:12, each = 12))
+names(climate) <- c("gradient", "trend")
+class.x <- ecospat.rcls.grd(climate[[1]], 3)
+class.y <- ecospat.rcls.grd(climate[[2]], 3)
+strata <- 10 * class.x + class.y
 
-  library(terra)
-  library(classInt)
-  library(biomod2)
-  
-  data("bioclim_current")
-  bioclim_current <- terra::rast(bioclim_current)
-  bio3 <- bioclim_current[["bio3"]]
-  bio12 <- bioclim_current[["bio12"]]
-
-    
-  B3.rcl<-ecospat.rcls.grd(bio3,9) 
-  B12.rcl<-ecospat.rcls.grd(bio12,9)
-  B3B12.comb <- B12.rcl+B3.rcl*10
-    
-  B3B12.regl_samples <- ecospat.recstrat_prop(B3B12.comb,100)
-  
-  plot(B3B12.comb)
-  points(B3B12.regl_samples$x,B3B12.regl_samples$y,pch=16,cex=0.6,col=B3B12.regl_samples$class)
+set.seed(4827)
+# The returned count depends on the existing per-stratum quotas.
+samples <- ecospat.recstrat_regl(strata, 30)
+terra::plot(strata)
+points(samples[, "x"], samples[, "y"], pch = 16, cex = 0.6,
+       col = samples[, "class"])
 }

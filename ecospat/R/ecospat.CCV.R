@@ -1,9 +1,333 @@
+# case.weights is a model-frame column evaluated through GLM/GBM NSE.
+utils::globalVariables("case.weights")
+
+.ecospat.ccv.evaluate <- function(y, p, cutoff = NULL) {
+  keep <- is.finite(y) & is.finite(p); y <- y[keep]; p <- p[keep]
+  if(!length(y) || length(unique(y)) < 2L) return(list(score = rep(NA_real_, 3), cutoff = rep(NA_real_, 3)))
+  statistic <- function(t) {
+    b <- p > t; tp <- sum(b & y == 1); tn <- sum(!b & y == 0)
+    fp <- sum(b & y == 0); fn <- sum(!b & y == 1); n <- length(y)
+    expected <- ((tp + fp) * (tp + fn) + (tn + fn) * (tn + fp)) / n^2
+    c(((tp + tn) / n - expected) / (1 - expected), tp / (tp + fn) + tn / (tn + fp) - 1)
+  }
+  if(is.null(cutoff)) {
+    scale.max <- if(max(p) <= 1) 1 else 1000
+    if(length(unique(p)) == 1L) candidates <- round(c(p[1] / 2, (scale.max + p[1]) / 2)) else {
+      # Historical cutoff grids are bounded even when rounded ensemble
+      # weights produce a prediction marginally outside the nominal scale.
+      candidates <- unique(round(seq(max(0, min(p)), min(scale.max, max(p)), length.out = 100)))
+      if(length(candidates) < 3L) candidates <- c(0, candidates, scale.max)
+    }
+    values <- vapply(candidates, statistic, numeric(2))
+    cutoff <- vapply(1:2, function(k) stats::median(candidates[values[k, ] == max(values[k, ])]), numeric(1))
+    best <- apply(values, 1, max)
+  } else best <- c(statistic(cutoff[1])[1], statistic(cutoff[2])[2])
+  n1 <- sum(y == 1); n0 <- sum(y == 0)
+  auc <- (sum(rank(p)[y == 1]) - n1 * (n1 + 1) / 2) / (n1 * n0)
+  values <- sort(unique(p))
+  roc.cutoffs <- c(-Inf, (head(values, -1L) + tail(values, -1L)) / 2, Inf)
+  youden <- vapply(roc.cutoffs, function(t) statistic(t)[2], numeric(1))
+  roc.cutoff <- roc.cutoffs[which.max(youden)]
+  list(score = c(best, auc), cutoff = c(cutoff[1:2], roc.cutoff))
+}
+
+# Native full-predictor CCV SDMs share weighting, evaluation and assembly.
+# A single selected model is an EMwmean ensemble with weight one.
+.ecospat.ccv.sdm <- function(response, predictors, partitions, metric, permutations,
+                             algorithm = "GLM", members.only = FALSE) {
+  stopifnot(algorithm %in% c("GLM", "GAM", "RF", "GBM"), length(algorithm) == 1L)
+  if(algorithm == "GBM" && utils::packageVersion("gbm") < "2.3.0")
+    stop("Native CCV GBM requires gbm >= 2.3.0 for corrected weighted cross-validation")
+  predictors <- as.data.frame(predictors)
+  if(algorithm == "GBM" && (length(response) != nrow(predictors) ||
+     !is.matrix(partitions) || !is.logical(partitions) || anyNA(partitions) ||
+     nrow(partitions) != nrow(predictors) || ncol(partitions) < 1L))
+    stop("Native CCV GBM requires aligned responses, predictors and a logical calibration matrix")
+  numeric.predictors <- vapply(predictors, is.numeric, logical(1))
+  if(anyNA(response) || !all(response %in% 0:1) || anyNA(predictors) ||
+     !all(numeric.predictors | vapply(predictors, is.factor, logical(1))) ||
+     any(!is.finite(as.matrix(predictors[, numeric.predictors, drop = FALSE]))))
+    stop("Native CCV ", algorithm, " currently requires complete binary responses and finite numeric or factor predictors")
+  if(length(permutations) != 1L || !is.finite(permutations) ||
+     permutations < 0 || permutations != as.integer(permutations))
+    stop("Native CCV ", algorithm, " VarImport must be a nonnegative integer")
+  # Internal names avoid collisions with the response and case-weight columns.
+  original.names <- names(predictors)
+  names(predictors) <- paste0("x", seq_along(predictors))
+  terms <- unlist(lapply(seq_along(predictors), function(v) {
+    x <- names(predictors)[v]
+    if(!numeric.predictors[v] || algorithm %in% c("RF", "GBM")) x else if(algorithm == "GAM") paste0("s(", x, ")") else
+      c(x, paste0("I(", x, "^2)"))
+  }))
+  formula <- stats::as.formula(paste("response ~ 1 +", paste(terms, collapse = " + ")))
+  # Historical gam::s terms were parametric under mgcv (no smooths).
+  # Use genuine mgcv thin-plate smooths, as in native ESM, with default k = 10.
+  if(algorithm == "GAM") environment(formula) <- asNamespace("mgcv")
+  w <- rep(1, length(response))
+  presences <- sum(response == 1); absences <- sum(response == 0)
+  if(presences > 0 && absences > 0) {
+    if(absences > presences) w[response == 1] <- round(absences / presences) else
+      w[response == 0] <- round(presences / absences)
+  }
+  data <- data.frame(response = response, predictors, case.weights = w)
+  if(algorithm == "RF") data$response <- factor(response, levels = 0:1)
+  runs <- colnames(partitions)
+  if(is.null(runs)) runs <- paste0("RUN", seq_len(ncol(partitions)))
+  prediction <- matrix(NA_real_, nrow(data), ncol(partitions), dimnames = list(rownames(predictors), runs))
+  scores <- thresholds <- matrix(NA_real_, 3, ncol(partitions), dimnames = list(c("KAPPA", "TSS", "AUC"), runs))
+  validation <- calibration <- scores
+  importance <- matrix(NA_real_, ncol(predictors), ncol(partitions), dimnames = list(original.names, runs))
+  fits <- setNames(vector("list", ncol(partitions)), runs)
+  weights <- setNames(rep(NA_real_, ncol(partitions)), runs)
+  # Historical Kappa/TSS optimize a 100-point grid using strict > cutoffs.
+  evaluate <- .ecospat.ccv.evaluate
+  for(j in seq_len(ncol(partitions))) {
+    cal <- partitions[, j]
+    # Keep failures local to this species/run and retain informative model warnings.
+    fit <- tryCatch(if(algorithm == "GLM") stats::glm(formula, data = data[cal, , drop = FALSE],
+      family = stats::binomial(link = "logit"), weights = case.weights,
+      mustart = rep(.5, sum(cal)), control = stats::glm.control(epsilon = 1e-8, maxit = 50)) else if(algorithm == "GAM")
+      do.call(mgcv::gam, list(formula = formula, data = data[cal, , drop = FALSE],
+        family = stats::binomial("logit"), weights = w[cal], method = "GCV.Cp",
+        optimizer = c("outer", "newton"),
+        control = mgcv::gam.control(epsilon = 1e-6, maxit = 100, trace = FALSE))) else if(algorithm == "RF")
+      # Historical bigboss RF is unweighted classification, with fixed mtry.
+      # Scalar sampsize means ordinary bootstrap despite the strata argument.
+      randomForest::randomForest(formula, data = data[cal, , drop = FALSE],
+        ntree = 500, mtry = 2, nodesize = 5, replace = TRUE,
+        sampsize = sum(cal), strata = data$response[cal]) else {
+        if(length(unique(response[cal])) != 2L)
+          stop("GBM calibration requires both response classes")
+        # Largest held-out CV fold has ceiling(n/3) observations. Match gbm's
+        # minimum bootstrap size instead of relaxing its CV or node settings.
+        if((sum(cal) - ceiling(sum(cal)/3)) * .5 <= 2 * 5 + 1)
+          stop("Insufficient calibration data for three-fold GBM CV and terminal-node minimum 5")
+        # gbmDoFold prints CV progress even when verbose = FALSE. Preserve other
+        # stdout and ordinary warnings, including diagnostics preceding errors.
+        gbm.output <- capture.output(member <- tryCatch(gbm::gbm(formula,
+          data = data[cal, , drop = FALSE], weights = case.weights,
+          distribution = "bernoulli", n.trees = 2500, interaction.depth = 7,
+          n.minobsinnode = 5, shrinkage = .001, bag.fraction = .5,
+          train.fraction = 1, cv.folds = 3, class.stratify.cv = NULL,
+          keep.data = FALSE, verbose = FALSE, n.cores = 1), error = function(e) e))
+        gbm.output <- gbm.output[!grepl("^CV: [0-9]+[[:space:]]*$|^[[:space:]]*$", gbm.output)]
+        if(length(gbm.output)) cat(gbm.output, sep = "\n")
+        if(inherits(member, "error")) stop(member)
+        if(!inherits(member, "gbm")) stop("GBM fitting did not return a fitted model")
+        if(length(member$cv.error) != member$n.trees || any(!is.finite(member$cv.error)))
+          stop("GBM has no complete finite CV loss curve")
+        member$n.trees_optim <- gbm::gbm.perf(member, method = "cv", plot.it = FALSE)
+        if(length(member$n.trees_optim) != 1L || !is.finite(member$n.trees_optim) ||
+           member$n.trees_optim != floor(member$n.trees_optim) ||
+           member$n.trees_optim < 1 || member$n.trees_optim > member$n.trees)
+          stop("GBM CV did not select a valid optimal tree count")
+        member
+      },
+      error = function(e) { warning("Native CCV ", algorithm, " unavailable in ", runs[j], ": ", conditionMessage(e)); NULL })
+    if(is.null(fit)) next
+    fits[[j]] <- fit
+    if(algorithm == "GAM" && !isTRUE(fit$converged)) {
+      warning("Native CCV GAM unavailable in ", runs[j], ": fit did not converge")
+      next
+    }
+    p <- tryCatch(round(1000 * if(algorithm == "RF")
+      stats::predict(fit, predictors, type = "prob")[,"1"] else if(algorithm == "GBM") {
+        probability <- stats::predict(fit, predictors, n.trees = fit$n.trees_optim, type = "response")
+        if(!is.numeric(probability) || length(probability) != nrow(predictors) ||
+           (!members.only && any(!is.finite(probability))) ||
+           any(is.finite(probability) & (probability < 0 | probability > 1)))
+          stop("GBM predictions must be finite probabilities for every site")
+        probability
+      } else stats::predict(fit, predictors, type = "response")),
+      error = function(e) {warning("Native CCV ", algorithm, " unavailable in ", runs[j], ": ", conditionMessage(e)); NULL})
+    if(is.null(p)) next
+    # Ensemble members may lack individual sites; standalone SDMs retain
+    # their historical whole-vector availability requirement.
+    if((!members.only && any(!is.finite(p))) || length(unique(p[is.finite(p)])) < 2L) {
+      warning("Native CCV ", algorithm, " unavailable in ", runs[j], ": nonfinite or constant predictions")
+      next
+    }
+    ca <- evaluate(response[cal], p[cal])
+    va <- evaluate(response[!cal], p[!cal], ca$cutoff)
+    calibration[, j] <- round(ca$score, 3); validation[, j] <- round(va$score, 3)
+    thresholds[, j] <- ca$cutoff
+    prediction[, j] <- p
+  }
+  if(members.only) return(list(fits = fits, predictions = prediction,
+    calibration = calibration, validation = validation, thresholds = thresholds,
+    predictor.names = setNames(original.names, names(predictors))))
+  # biomod2 chooses the selection dataset for the whole species, not per run.
+  has.validation <- any(is.finite(validation))
+  for(j in seq_len(ncol(partitions))) {
+    if(all(is.na(prediction[, j]))) next
+    p <- prediction[, j]; fit <- fits[[j]]
+    selection <- if(has.validation) validation[metric, j] else calibration[metric, j]
+    # NULL metric.select.thresh historically becomes zero, with strict >.
+    if(!is.finite(selection) || selection <= 0) {
+      warning("Native CCV ", algorithm, " unavailable in ", runs[j], ": no model passes ensemble selection")
+      prediction[, j] <- NA_real_
+      next
+    }
+    weights[j] <- 1
+    prediction[, j] <- p
+    scores[, j] <- validation[, j]
+    if(permutations > 0) for(v in seq_along(predictors)) {
+      values <- replicate(permutations, {
+        shuffled <- predictors
+        shuffled[[v]] <- shuffled[[v]][sample.int(nrow(shuffled))]
+        shuffled.prediction <- if(algorithm == "GBM") tryCatch({
+          probability <- stats::predict(fit, shuffled, n.trees = fit$n.trees_optim, type = "response")
+          if(!is.numeric(probability) || length(probability) != nrow(shuffled) ||
+             any(!is.finite(probability)) || any(probability < 0 | probability > 1))
+            stop("invalid GBM permutation probabilities")
+          round(1000 * probability)
+        }, error = function(e) {
+          warning("Native CCV GBM permutation importance unavailable in ", runs[j], ": ", conditionMessage(e))
+          NULL
+        }) else round(1000 * if(algorithm == "RF")
+          stats::predict(fit, shuffled, type = "prob")[,"1"] else
+          stats::predict(fit, shuffled, type = "response"))
+        if(is.null(shuffled.prediction)) NA_real_ else
+          1 - max(round(stats::cor(p, shuffled.prediction, use = "pairwise.complete.obs"), 6), 0, na.rm = TRUE)
+      })
+      importance[v, j] <- round(mean(values), 2)
+    }
+  }
+  list(fits = fits, predictions = prediction, validation = round(scores, 3),
+       calibration = calibration, model.validation = validation, thresholds = thresholds,
+       weights = weights, importance = importance, partitions = partitions,
+       response = response, predictor.names = setNames(original.names, names(predictors)),
+       predictors = setNames(predictors, original.names))
+}
+
+# Retain rounded member predictions, but normalize over available positive
+# weights per observation; an unavailable ensemble prediction is not absence.
+.ecospat.ccv.weighted <- function(predictions, weights, rounded = TRUE) {
+  keys <- sort(names(weights))
+  predictions <- as.matrix(predictions)[, keys, drop = FALSE]
+  weights <- weights[keys]
+  value <- apply(predictions, 1, function(p) {
+    available <- is.finite(p) & weights > 0
+    if(any(available)) stats::weighted.mean(p[available], weights[available]) else NA_real_
+  })
+  if(rounded) round(value) else value
+}
+
+.ecospat.ccv.sdm.probability <- function(member, run, predictors, algorithm) {
+  names(predictors) <- names(member$predictor.names)
+  fit <- member$fits[[run]]
+  p <- if(algorithm == "RF") stats::predict(fit, predictors, type = "prob")[,"1"] else
+    if(algorithm == "GBM") stats::predict(fit, predictors, type = "response", n.trees = fit$n.trees_optim) else
+      stats::predict(fit, predictors, type = "response")
+  if(!is.numeric(p) || length(p) != nrow(predictors) || any(is.finite(p) & (p < 0 | p > 1)))
+    stop("invalid ", algorithm, " ensemble probabilities")
+  as.numeric(p)
+}
+
+.ecospat.ccv.sdm.ensemble <- function(response, predictors, partitions, metric, permutations, algorithms) {
+  stopifnot(length(algorithms) > 1L, !anyDuplicated(algorithms),
+    all(algorithms %in% c("GLM", "GAM", "RF", "GBM")))
+  if(length(permutations) != 1L || !is.finite(permutations) || permutations < 0 ||
+     permutations != floor(permutations)) stop("Native CCV ensemble VarImport must be a nonnegative integer")
+  predictors <- as.data.frame(predictors)
+  # Requested algorithm order, each over its shared runs. No seed manipulation.
+  members <- setNames(lapply(algorithms, function(a) tryCatch(
+    .ecospat.ccv.sdm(response, predictors, partitions, metric, 0, algorithm = a, members.only = TRUE),
+    error = function(e) {warning("Native CCV SDM member ", a, " failed: ", conditionMessage(e)); e})), algorithms)
+  runs <- colnames(partitions)
+  if(is.null(runs)) runs <- paste0("RUN", seq_len(ncol(partitions)))
+  predictions <- matrix(NA_real_, nrow(predictors), ncol(partitions), dimnames = list(rownames(predictors), runs))
+  calibration <- validation <- thresholds <- matrix(NA_real_, 3, ncol(partitions),
+    dimnames = list(c("KAPPA", "TSS", "AUC"), runs))
+  importance <- matrix(NA_real_, ncol(predictors), ncol(partitions), dimnames = list(names(predictors), runs))
+  raw.weights <- weights <- matrix(NA_real_, length(algorithms), ncol(partitions), dimnames = list(algorithms, runs))
+  status <- matrix("missing", length(algorithms), ncol(partitions), dimnames = list(algorithms, runs))
+  usable <- function(m) !is.null(m) && !inherits(m, "error")
+  # Historical selection dataset is chosen once for the species, across models/runs.
+  dataset <- if(any(vapply(members, function(m) usable(m) && any(!is.na(m$validation)), logical(1))))
+    "validation" else "calibration"
+  for(j in seq_len(ncol(partitions))) {
+    p <- matrix(NA_real_, nrow(predictors), length(algorithms), dimnames = list(rownames(predictors), algorithms))
+    for(a in algorithms) {
+      m <- members[[a]]
+      if(inherits(m, "error")) {status[a,j] <- "failed"; next}
+      if(is.null(m)) next
+      raw.weights[a,j] <- m[[dataset]][metric,j]
+      if(is.null(m$fits[[j]])) {status[a,j] <- "fit_failed"; next}
+      q <- m$predictions[,j]
+      if(length(q) != nrow(p) || !any(is.finite(q)) || any(is.finite(q) & (q < 0 | q > 1000))) {
+        status[a,j] <- "prediction_failed"; next
+      }
+      score <- raw.weights[a,j]
+      if(!is.finite(score)) {status[a,j] <- "invalid_score"; next}
+      if(score <= 0) {status[a,j] <- "rejected"; next}
+      status[a,j] <- "selected"
+      p[,a] <- q
+    }
+    selected <- algorithms[status[,j] == "selected"]
+    if(!length(selected)) {
+      warning("Native CCV SDM ensemble unavailable in ", runs[j], ": no eligible members")
+      next
+    }
+    scores <- round(raw.weights[selected,j], 3)
+    if(!is.finite(sum(scores)) || sum(scores) <= 0) {
+      status[selected,j] <- "invalid_score"
+      warning("Native CCV SDM ensemble unavailable in ", runs[j], ": invalid weight sum")
+      next
+    }
+    rounded.weights <- round(scores / sum(scores), 3)
+    weights[selected,j] <- rounded.weights / sum(rounded.weights)
+    w <- setNames(weights[selected,j], selected)
+    predictions[,j] <- .ecospat.ccv.weighted(p[,selected,drop=FALSE], w)
+    # Evaluate validation predictions using cutoffs selected on calibration data.
+    cal <- .ecospat.ccv.evaluate(response[partitions[,j]], predictions[partitions[,j],j])
+    val <- .ecospat.ccv.evaluate(response[!partitions[,j]], predictions[!partitions[,j],j], cal$cutoff)
+    calibration[,j] <- round(cal$score, 3); validation[,j] <- round(val$score, 3)
+    thresholds[,j] <- cal$cutoff
+    if(permutations > 0) {
+      # Historical importance recomputes the full fixed-weight ensemble using
+      # raw probabilities, not stored rounded predictions or member importances.
+      predict.ensemble <- function(data) {
+        prob <- vapply(selected, function(a) .ecospat.ccv.sdm.probability(members[[a]], j, data, a),
+          numeric(nrow(data)))
+        prob <- matrix(prob, nrow(data), length(selected), dimnames = list(NULL, selected))
+        .ecospat.ccv.weighted(prob, w, rounded = FALSE)
+      }
+      values <- matrix(NA_real_, permutations, ncol(predictors))
+      tryCatch({
+        reference <- predict.ensemble(predictors)
+        # Legacy order is repetition first, then predictor.
+        for(r in seq_len(permutations)) for(v in seq_along(predictors)) {
+          data <- predictors; data[[v]] <- data[[v]][sample.int(nrow(data))]
+          values[r,v] <- tryCatch({
+            shuffled <- predict.ensemble(data)
+            1 - max(round(stats::cor(reference, shuffled, use = "pairwise.complete.obs"), 6), 0, na.rm = TRUE)
+          }, error = function(e) {
+            warning("Native CCV ensemble importance unavailable in ", runs[j], ": ", conditionMessage(e)); NA_real_
+          })
+        }
+        importance[,j] <- round(colMeans(values), 2)
+      }, error = function(e) warning("Native CCV ensemble importance unavailable in ", runs[j], ": ", conditionMessage(e)))
+    }
+  }
+  if(!any(is.finite(weights)))
+    stop("Native CCV SDM ensemble failed: no eligible members in any calibration run")
+  list(predictions = predictions, calibration = calibration, validation = validation,
+    thresholds = thresholds, importance = importance, members = members,
+    raw.weights = raw.weights, weights = weights, status = status,
+    selection.dataset = dataset, partitions = partitions, response = response)
+}
+
+# GLM-specific entry point using the default SDM fitting settings.
+.ecospat.ccv.glm <- function(response, predictors, partitions, metric, permutations) {
+  .ecospat.ccv.sdm(response, predictors, partitions, metric, permutations, algorithm = "GLM")
+}
+
 #####################################################################
 # Function for community cross-validation modelling and evaluation
 #####################################################################
-# Commented version of the ecospat.CCV functions to model and evaluate 
-# species assemblages (Scherrer et al. 2018) using normals species distribution models (SDMs; biomod2)
-# or an ensemble of small models (ESMs; ecospat.ESM).
+# Community cross-validation fits native species SDMs or bivariate ESMs
+# and evaluates their assemblage predictions (Scherrer et al., 2018).
 
 # The ecospat.CCV group contains four main function to
 
@@ -130,7 +454,9 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
     #Create Species x Run matrix ################################################################################
     create.SpRunMatrix <- function(sp.data, 
                                    DataSplitTable){
-      SpRunMatrix <- apply(DataSplitTable,2, function(x){colSums(x*sp.data)})
+      SpRunMatrix <- matrix(apply(DataSplitTable,2, function(x){colSums(x*sp.data)}),
+                            nrow=ncol(sp.data), ncol=ncol(DataSplitTable),
+                            dimnames=list(colnames(sp.data), colnames(DataSplitTable)))
     }
     
     Nb.sp.dropped <- dim(sp.data)[2]
@@ -158,14 +484,15 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
       
       #SpRunMatrix
       SpRunMatrix <- create.SpRunMatrix(sp.data = sp.data, DataSplitTable = DataSplitTable)
+      AbsRunMatrix <- create.SpRunMatrix(sp.data = 1-sp.data, DataSplitTable = DataSplitTable)
       
       #Check for the species
       sp.names.all <- rownames(SpRunMatrix)
-      sp.names.ok <- intersect(names(which(apply(SpRunMatrix,1,min) >= minNbPresences)), names(which(apply(min(colSums(DataSplitTable))-SpRunMatrix,1,min) >= minNbAbsences)))
+      sp.names.ok <- intersect(names(which(apply(SpRunMatrix,1,min) >= minNbPresences)), names(which(apply(AbsRunMatrix,1,min) >= minNbAbsences)))
       sp.names.droped <- setdiff(sp.names.all, sp.names.ok)
       
       #Save the best DataSplitTable
-      if(length(sp.names.droped) < Nb.sp.dropped){
+      if(trys == 1 || length(sp.names.droped) < Nb.sp.dropped){
         DataSplitTable.final <- DataSplitTable
         Nb.sp.dropped <- length(sp.names.droped)
         sp.names.droped.best <- sp.names.droped
@@ -173,7 +500,9 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
       
       trys <- trys+1
     }
-    message(paste("The following species will not have the desired minimum number of presence/absence data in each run: ", paste(sp.names.droped.best, sep="", collapse=", "),"\n\n",sep=""))
+    if(length(sp.names.droped.best))
+      message("The following species have insufficient calibration data in at least one run: ",
+        paste(sp.names.droped.best, collapse=", "))
     return(DataSplitTable.final)
   }
 }
@@ -189,21 +518,20 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
 
 #FUNCTION'S ARGUMENTS
 #sp.data              a binary matrix where the rows are sites and the columns are species (values 1,0)
-#env.data             either a data.frame where rows are sites and colums are environmental variables, a raster stack or a SpatRaster of the envrionmental variables
+# env.data Site-aligned predictor data frame; see ?ecospat.CCV.modeling for SDM/ESM requirements.
 #xy                   2 comumn data.frame with X and Y coordinates of the sites (most be same coordinate system as env.data)
 #DataSplitTable       a table providing TRUE/FALSE to indicate what points are used for calibration and evaluation. As returned by ecospat.CCV.createDataSplitTable().
 #DataSplit            proporation of the data used for model calibration (only needed if no DataSplitTable provided)
 #NbRunEval            number of cross-validatio/split sample runs (only needed if no DataSplitTable provided)
 #minNbPredictors      minimum number of occurences [min(presences/Absences] per predicotors needed to calibrate the models
 #validation.method    either "cross-validation" or "split-sample" used to validate the communtiy predictions (only needed if no DataSplitTable provided)
-#models.sdm           modeling techniques used for the normal SDMs. Vector of models names choosen among 'GLM', 'GBM', 'GAM', 'CTA', 'ANN', 'SRE', 'FDA', 'MARS', 'RF', 'MAXENT' and 'MAXNET'
+#models.sdm           native full-predictor SDM algorithms: 'GLM', 'GAM', 'RF' and 'GBM'
 #models.esm           modeling techniques used for the ESMs
-#modeling.options.sdm BIOMOD.models.options object returned by bm_ModelingOptions (same as in biomod2) for normal SDMs
-#modeling.options.esm BIOMOD.models.options object returned by bm_ModelingOptions (same as in biomod2) for esm SDMs
+#modeling.options.sdm compatibility argument; native SDMs require NULL
+# modeling.options.esm Compatibility argument; ESM fitting requires NULL.
 #ensemble.metric      metrics used to create the ensemble models
 #ESM                  either YES (ESMs allowed), NO (ESMs not allowed) or "ALL" (ESMs used in any case)
-#parallel             should parallel computing be allowed
-#cpus                 number of cpus to use in parallel computing
+# parallel Native modeling requires FALSE; cpus is retained for compatibility.
 #VarImport            number of permutation runs to evaluate variable importance
 #modeling.id          name of the model
 
@@ -213,12 +541,12 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
 
 #VALUES
 #modelling.id                                             "character string" of the model name
-#output.files                                             vector with the file names written to the hard drive
+#output.files                                             empty character vector (structural compatibility)
 #speciesData.calibration                                  a 3-dimensional array of presence/absence data of all species for the calibration plots used for each run
 #speciesData.evaluation                                   a 3-dimensional array of presence/absence data of all species for the evaluation plots used for each run
 #speciesData.full                                         a matrix of presence/absence data of all species
 #DataSplitTable                                           a matrix with TRUE/FALSE for each model run (TRUE=Calibration point, FALSE=Evaluation point)
-#singleSpecies.ensembleEvaluationScore                    a 3-dimensional array of single species evaluation metrics (Max.KAPPA, Max.TSS, AUC of ROC)
+# singleSpecies.ensembleEvaluationScore: KAPPA, TSS and AUC by modeled species and run.
 #singleSpecies.ensembleVariableImportance                 a 3-dimensional array of single species variable importance for all predictors
 #singleSpecies.calibrationSites.ensemblePredictions       a 3-dimensional array of the predictions for each species and run at the calibration sites
 #singleSpecies.evaluationSites.ensemblePredictions        a 3-dimensional array of the predictions for each species and run at the evaluation sites
@@ -243,6 +571,12 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
 # ecospat.CCV.createDataSplitTable, ecospat.CCV.communityEvaluation.bin, ecospat.CCV.communityEvaluation.prob
 
 
+# Complete binary observations are required; no response imputation is defined.
+.ecospat.ccv.complete.binary <- function(x) {
+  x <- as.matrix(x)
+  (is.numeric(x) || is.logical(x)) && !anyNA(x) && all(x %in% 0:1)
+}
+
 ecospat.CCV.modeling <- function(sp.data, 
                                  env.data, 
                                  xy,
@@ -252,7 +586,7 @@ ecospat.CCV.modeling <- function(sp.data,
                                  minNbPredictors =5,
                                  validation.method = "cross-validation",
                                  models.sdm = c("GLM","RF"), 
-                                 models.esm = "CTA", 
+                                 models.esm = "GLM", 
                                  modeling.options.sdm = NULL, 
                                  modeling.options.esm = NULL, 
                                  ensemble.metric = "AUC", 
@@ -261,17 +595,8 @@ ecospat.CCV.modeling <- function(sp.data,
                                  cpus = 4,
                                  VarImport = 10,
                                  modeling.id = as.character(format(Sys.time(), '%s'))){
-  
-  #Loading the packages needed (they should all be installed by ecospat library)
-  #require(raster) | require(terra)
-  #require(biomod2)
-  #require(snowfall)
-  #require(gtools)
-  #require(PresenceAbsence)
-  
-  #attachNamespace("biomod2",include.only = "ModelsTable")
-  #ModelsTable <- biomod2::ModelsTable
-  #OptionsBigboss <- biomod2::OptionsBigboss
+  if(!.ecospat.ccv.complete.binary(sp.data))
+    stop("CCV modeling requires complete binary response data (0/1; no missing responses)")
   
   #Checking all the input data
   stopifnot(dim(sp.data)[1]==dim(xy)[1])
@@ -282,7 +607,9 @@ ecospat.CCV.modeling <- function(sp.data,
   stopifnot(NbRunEval>=0)
   stopifnot(minNbPredictors>1)
   stopifnot(validation.method %in% c("cross-validation", "split-sample"))
-  stopifnot(models.sdm %in% c('GLM','GBM','GAM','CTA','ANN','SRE','FDA','MARS','RF','MAXENT','MAXNET'))
+  if(any(!models.sdm %in% c("GLM", "GAM", "RF", "GBM")))
+    stop("Unsupported CCV SDM algorithm(s): ", paste(models.sdm[!models.sdm %in% c("GLM", "GAM", "RF", "GBM")], collapse = ", "),
+         "; supported native SDM algorithms are GLM, GAM, RF and GBM")
   stopifnot(models.esm %in% c('GLM','GBM','GAM','CTA','ANN','SRE','FDA','MARS','RF','MAXENT','MAXNET'))
   stopifnot(ensemble.metric %in% c("AUC","TSS","KAPPA") & length(ensemble.metric)==1)
   stopifnot(ESM %in% c("YES","NO","ALL"))
@@ -290,16 +617,18 @@ ecospat.CCV.modeling <- function(sp.data,
   stopifnot(cpus>=1)
   stopifnot(is.numeric(VarImport))
   
+  if(ESM != "ALL" && !length(models.sdm))
+    stop("Native CCV SDM requires at least one algorithm: GLM, GAM, RF or GBM")
+  if(ESM != "ALL" && anyDuplicated(models.sdm))
+    stop("Native CCV SDM algorithms must be unique")
+  if(ESM != "ALL" &&
+     (parallel || !is.null(modeling.options.sdm)))
+    stop("Native CCV SDM ", models.sdm, " supports sequential default options only")
+
   #Create the variables for individual model evaluation and assembly
-  eval.metrics.sdm=c('KAPPA', 'TSS', 'ROC')
   eval.metrics.esm=c('KAPPA', 'TSS', 'AUC')
   eval.metrics.names= c('KAPPA', 'TSS', 'AUC')
   ensemble.metric.esm <- ensemble.metric
-  if(ensemble.metric=="AUC"){
-    ensemble.metric.sdm <- "ROC"
-  }else{
-    ensemble.metric.sdm <- ensemble.metric
-  }
   if(inherits(env.data,"SpatRaster")){
     NbPredictors <- dim(env.data)[3]
     NamesPredictors <- names(env.data)
@@ -307,20 +636,8 @@ ecospat.CCV.modeling <- function(sp.data,
     NbPredictors <- dim(env.data)[2]
     NamesPredictors <- colnames(env.data)
   }
-  if(length(models.esm)==1){
-    ef.counter <- 1
-  }else{
-    ef.counter <- length(models.esm)+1
-  }
-  
   #Adjust species names to have dots
   colnames(sp.data) <- gsub("_",".", colnames(sp.data))
-  
-  #Create the folder to write the data output
-  dir.create(modeling.id)
-  oldwd <- getwd() 
-  on.exit(setwd(oldwd)) 
-  setwd(modeling.id)
   
   #############################################################################################################
   #SUBFUNCTIONS################################################################################################
@@ -329,119 +646,35 @@ ecospat.CCV.modeling <- function(sp.data,
   #Create Species x Run matrix ################################################################################
   create.SpRunMatrix <- function(sp.data, 
                                  DataSplitTable){
-    SpRunMatrix <- apply(DataSplitTable,2, function(x){colSums(x*sp.data)})
-  }
-  
-  #Function to run biomod2 in parallel ########################################################################
-  BiomodSF <- function(sp.name, 
-                       DataSplitTable, 
-                       sp.data, 
-                       env.data, 
-                       xy, 
-                       models, 
-                       models.options, 
-                       eval.metrics, 
-                       ensemble.metric,
-                       VarImport){
-    #require(biomod2)
-    #Preparing the data
-    MyBiomodData <- biomod2::BIOMOD_FormatingData(resp.var = as.numeric(sp.data[,sp.name]),
-                                         expl.var = env.data,
-                                         resp.xy = xy,
-                                         resp.name = sp.name,
-                                         na.rm = FALSE)
-    
-    #Setting model parameters
-        if(is.null(models.options)){
-      MyBiomodOptions <- biomod2::bm_ModelingOptions(data.type = "binary",
-                                                     models = models,
-                                                     strategy = "bigboss",
-                                                    bm.format = MyBiomodData)
-      }else{
-        MyBiomodOptions <- biomod2::bm_ModelingOptions(data.type = "binary",
-                                                       models = models,
-                                                       strategy = "user.defined",
-                                                       user.val = models.options,
-                                                       user.base = "bigboss",
-                                                    bm.format = MyBiomodData)
-      }
-    
-    #Running the models
-    MyBiomodModelOut <- biomod2::BIOMOD_Modeling(bm.format = MyBiomodData,
-                                                 models = models,
-                                                 metric.eval = eval.metrics,
-                                                 CV.strategy = "user.defined",
-                                                 CV.user.table = DataSplitTable,
-                                                 OPT.user = MyBiomodOptions,
-                                                 prevalence = NULL,
-                                                 modeling.id = "ccv")
-    
-    #Creating the ensemble Model
-    MyBiomodEnsemble <- biomod2::BIOMOD_EnsembleModeling(bm.mod = MyBiomodModelOut,
-                                                models.chosen = "all",
-                                                em.by = "PA+run",
-                                                metric.select	= ensemble.metric,
-                                                metric.select.thresh = NULL,
-                                                metric.eval = eval.metrics,
-                                                em.algo = c("EMwmean"),
-                                                EMwmean.decay = 'proportional',
-                                                var.import = VarImport)
-
-  }
-  
-  #Function to run ESM in parallel #######################################################################
-  ESMSF <- function(sp.name, 
-                    DataSplitTable, 
-                    sp.data, 
-                    env.data, 
-                    xy, 
-                    models, 
-                    models.options, 
-                    ensemble.metric){
-    #require(biomod2)
-    #Preparing the data
-    MyESMData <- biomod2::BIOMOD_FormatingData(resp.var = as.numeric(sp.data[,sp.name]),
-                                      expl.var = env.data,
-                                      resp.xy = xy,
-                                      resp.name = sp.name,
-                                      na.rm = FALSE)
-    
-    #Setting model parameters
-    
-    #Running the ESM
-    MyESMModelOut <- ecospat.ESM.Modeling(data = MyESMData, 
-                                          DataSplitTable = DataSplitTable, 
-                                          weighting.score = ensemble.metric,
-                                          models = models,
-                                          Prevalence = NULL,
-                                          modeling.id = "ccv", 
-                                          models.options = models.options, 
-                                          parallel = FALSE)
-    
-    #Ensemble the ESMs
-    MyESMEnsemble <- ecospat.ESM.EnsembleModeling(ESM.modeling.output = MyESMModelOut,
-                                                  weighting.score = ensemble.metric,
-                                                  models=models)
+    SpRunMatrix <- matrix(apply(DataSplitTable,2, function(x){colSums(x*sp.data)}),
+                          nrow=ncol(sp.data), ncol=ncol(DataSplitTable),
+                          dimnames=list(colnames(sp.data), colnames(DataSplitTable)))
   }
   
   #Get the variable contribution form the ESM models
   get.ESMvariableContribution <- function(output_EF, output, NamesPredictors){
     
     #Dataframe to save the variable contribution
-    Variable.Contribution <- rep(NA, times=length(NamesPredictors))
+    Variable.Contribution <- rep(NA_real_, times=length(NamesPredictors))
     names(Variable.Contribution)<- NamesPredictors
     
+    if(any(!is.finite(output_EF$weights))) return(Variable.Contribution)
+
     #Calculating the contribution for each predictor
     for(v in NamesPredictors){
-      cb1<-rep(combn(NamesPredictors,2)[1,],each=length(output$models))
-      cb2<-rep(combn(NamesPredictors,2)[2,],each=length(output$models))
+      cb1<-rep(output$pairs[1,],each=length(output$models))
+      cb2<-rep(output$pairs[2,],each=length(output$models))
       pos<-c(which(cb1==v),which(cb2==v))
       Variable.Contribution[which(NamesPredictors==v)]<-mean(output_EF$weights[pos])-mean(output_EF$weights)
     }
     
     #Returning the output
-    Variable.Contribution[which(is.na(Variable.Contribution))]<-0 #to remove variables with no contribution NA
-    return((Variable.Contribution-min(Variable.Contribution))/(max(Variable.Contribution)-min(Variable.Contribution)))
+    span <- max(Variable.Contribution) - min(Variable.Contribution)
+    if(any(!is.finite(Variable.Contribution)) || !is.finite(span) || span == 0){
+      Variable.Contribution[] <- NA_real_
+      return(Variable.Contribution)
+    }
+    return((Variable.Contribution-min(Variable.Contribution))/span)
   }
   
   ##############################################################################################################
@@ -457,6 +690,7 @@ ecospat.CCV.modeling <- function(sp.data,
   
   #Creating a speciesxrun matrix
   SpRunMatrix <- create.SpRunMatrix(sp.data = sp.data, DataSplitTable = DataSplitTable)
+  AbsRunMatrix <- create.SpRunMatrix(sp.data = 1-sp.data, DataSplitTable = DataSplitTable)
   
   #Running the SDMs for the species
   
@@ -465,9 +699,11 @@ ecospat.CCV.modeling <- function(sp.data,
     
     #Selecting the species than can be run (enough data)
     sp.names.all <- rownames(SpRunMatrix)
-    sp.names.ok <- intersect(names(which(apply(SpRunMatrix,1,min) >= minNbPredictors*NbPredictors)), names(which(apply(min(colSums(DataSplitTable))-SpRunMatrix,1,min) >= minNbPredictors*NbPredictors)))
+    sp.names.ok <- intersect(names(which(apply(SpRunMatrix,1,min) >= minNbPredictors*NbPredictors)), names(which(apply(AbsRunMatrix,1,min) >= minNbPredictors*NbPredictors)))
     sp.names.droped <- setdiff(sp.names.all, sp.names.ok) 
-    message(paste("The following species will not be modelled due to limited presence data: ", paste(sp.names.droped, sep="", collapse=", "),"\n\n",sep=""))
+    if(length(sp.names.droped))
+      message("The following species will not be modelled due to insufficient calibration data: ",
+        paste(sp.names.droped, collapse=", "))
     
     #Creating the speciesData.calibration and speciesData.evaluation
     speciesData.calibration <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(DataSplitTable)),  NbRunEval), dimnames=list(sp.names.ok, paste("c",1:max(colSums(DataSplitTable)),sep="_"), 1:NbRunEval))
@@ -483,72 +719,6 @@ ecospat.CCV.modeling <- function(sp.data,
     singleSpecies.calibrationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(DataSplitTable)),  NbRunEval), dimnames=list(sp.names.ok, paste("c",1:max(colSums(DataSplitTable)),sep="_"), 1:NbRunEval))
     singleSpecies.evaluationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(!DataSplitTable)), NbRunEval), dimnames=list(sp.names.ok, paste("e",1:max(colSums(!DataSplitTable)),sep="_"), 1:NbRunEval))
     
-    #Running the models for all species and cross-validation runs| This part needs to be extracted if run on a cluster to increase efficiency
-    if(parallel & requireNamespace("snowfall",quietly = TRUE)){
-      snowfall::sfInit(parallel=TRUE, cpus=cpus)
-      snowfall::sfLibrary('biomod2', character.only=TRUE)
-      snowfall::sfLapply(sp.names.ok, 
-                         BiomodSF,
-                         DataSplitTable=DataSplitTable, 
-                         sp.data=sp.data, 
-                         env.data=env.data, 
-                         xy=xy, 
-                         models=models.sdm, 
-                         models.options=modeling.options.sdm, 
-                         eval.metrics=eval.metrics.sdm, 
-                         ensemble.metric=ensemble.metric.sdm,
-                         VarImport = VarImport)
-      snowfall::sfStop( nostop=FALSE )
-    }else{
-      lapply(sp.names.ok, 
-             BiomodSF,
-             DataSplitTable=DataSplitTable, 
-             sp.data=sp.data, 
-             env.data=env.data, 
-             xy=xy, 
-             models=models.sdm, 
-             models.options=modeling.options.sdm, 
-             eval.metrics=eval.metrics.sdm, 
-             ensemble.metric=ensemble.metric.sdm,
-             VarImport = VarImport)
-    }
-    
-    #Gathering the results
-    
-    #For the SDMs
-    for(i in sp.names.ok){
-       load(paste(i, "/", i, ".ccv.ensemble.models.out", 
-                 sep = ""))
-      temp.evaluations <- biomod2::get_evaluations(eval(parse(text = paste(i, 
-                                                                           ".ccv.ensemble.models.out", sep = ""))))
-      tmp.model.list <- unique(temp.evaluations$full.name)
-      tmp.model.list <- tmp.model.list[grep(tmp.model.list, 
-                                            pattern = "allRun", invert = TRUE)]
-      for (l in seq_along(tmp.model.list)) {
-        singleSpecies.ensembleEvaluationScore[, i, l] <- temp.evaluations$validation[which(temp.evaluations$full.name == 
-                                                                                             tmp.model.list[l])]
-      }
-      temp.variableimprtance <- biomod2::get_variables_importance(eval(parse(text = paste(i, 
-                                                                                          ".ccv.ensemble.models.out", sep = ""))), full.name = tmp.model.list)
-      temp.varimp.mean <- stats::aggregate(data = temp.variableimprtance, 
-                                           var.imp ~ full.name + expl.var, FUN = "mean", 
-                                           simplify = TRUE, na.rm = TRUE)
-      singleSpecies.ensembleVariableImportance[, i, ] <- round(as.matrix(reshape(temp.varimp.mean, 
-                                                                                 idvar = "expl.var", timevar = "full.name", direction = "wide")[, 
-                                                                                                                                                -1]), 2)
-      temp.predictions <- biomod2::get_predictions(eval(parse(text = paste(i, 
-                                                                           ".ccv.ensemble.models.out", sep = ""))), model.as.col = TRUE, 
-                                                   full.name = tmp.model.list)
-      for (l in 1:dim(temp.predictions)[2]) {
-        singleSpecies.calibrationSites.ensemblePredictions[i, 
-                                                           1:sum(DataSplitTable[, l]), l] <- temp.predictions[which(DataSplitTable[, 
-                                                                                                                                   l]), l]
-        singleSpecies.evaluationSites.ensemblePredictions[i, 
-                                                          1:sum(!DataSplitTable[, l]), l] <- temp.predictions[which(!DataSplitTable[, 
-                                                                                                                                    l]), l]
-      }
-    
-  }
 }
   
   #Running the stuff with ONLY ESMs #################################################################################################
@@ -556,9 +726,11 @@ ecospat.CCV.modeling <- function(sp.data,
     
     #Selecting the species than can be run (enough data)
     sp.names.all <- rownames(SpRunMatrix)
-    sp.names.ok <- intersect(names(which(apply(SpRunMatrix,1,min) >= minNbPredictors*2)), names(which(apply(min(colSums(DataSplitTable))-SpRunMatrix,1,min) >= minNbPredictors*2)))
+    sp.names.ok <- intersect(names(which(apply(SpRunMatrix,1,min) >= minNbPredictors*2)), names(which(apply(AbsRunMatrix,1,min) >= minNbPredictors*2)))
     sp.names.droped <- setdiff(sp.names.all, sp.names.ok) 
-    message(paste("The following species will not be modelled due to limited presence data: ", paste(sp.names.droped, sep="", collapse=", "),"\n\n",sep=""))
+    if(length(sp.names.droped))
+      message("The following species will not be modelled due to insufficient calibration data: ",
+        paste(sp.names.droped, collapse=", "))
     
     #Creating the speciesData.calibration and speciesData.evaluation
     speciesData.calibration <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(DataSplitTable)),  NbRunEval), dimnames=list(sp.names.ok, paste("c",1:max(colSums(DataSplitTable)),sep="_"), 1:NbRunEval))
@@ -574,84 +746,41 @@ ecospat.CCV.modeling <- function(sp.data,
     singleSpecies.calibrationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(DataSplitTable)),  NbRunEval), dimnames=list(sp.names.ok, paste("c",1:max(colSums(DataSplitTable)),sep="_"), 1:NbRunEval))
     singleSpecies.evaluationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(!DataSplitTable)), NbRunEval), dimnames=list(sp.names.ok, paste("e",1:max(colSums(!DataSplitTable)),sep="_"), 1:NbRunEval))
     
-    #Running the models for all species and cross-validation runs| This part needs to be extracted if run on a cluster to increase efficiency
-    if(parallel& requireNamespace("snowfall",quietly = TRUE)){
-      snowfall::sfInit(parallel=TRUE, cpus=cpus)
-      snowfall::sfLibrary('biomod2', character.only=TRUE)
-      snowfall::sfLibrary('ecospat', character.only=TRUE)
-      snowfall::sfLibrary('gtools', character.only=TRUE)
-      snowfall::sfLapply(sp.names.ok, 
-                         ESMSF, 
-                         DataSplitTable=DataSplitTable, 
-                         sp.data=sp.data, 
-                         env.data=env.data, 
-                         xy=xy, 
-                         models=models.esm, 
-                         models.options=modeling.options.esm, 
-                         ensemble.metric=ensemble.metric.esm)
-      snowfall::sfStop( nostop=FALSE)
-    }else{
-      lapply(sp.names.ok,
-             ESMSF, 
-             DataSplitTable=DataSplitTable, 
-             sp.data=sp.data, 
-             env.data=env.data, 
-             xy=xy, 
-             models=models.esm, 
-             models.options=modeling.options.esm, 
-             ensemble.metric=ensemble.metric.esm)
-    }
-    
-    #Gathering the results
-    #For the ESMs
-    for(i in sp.names.ok){
-      load(list.files(path=paste("ESM.BIOMOD.output_",i,sep=""), pattern="ESM_EnsembleModeling", full.names = TRUE))
-      output_EF <- eval(parse(text="output"))
-      load(list.files(path=paste("ESM.BIOMOD.output_",i,sep=""), pattern="ESM_Modeling", full.names = TRUE))
-      
-      #Single model evaluation
-      singleSpecies.ensembleEvaluationScore[,i,] <- t(output_EF$ESM.evaluations[seq(ef.counter,dim(output_EF$ESM.evaluations)[1], ef.counter),c(5,11,6)])
-      
-      #Single model variable importance
-      singleSpecies.ensembleVariableImportance[,i,] <- round(get.ESMvariableContribution(output_EF = output_EF, output = eval(parse(text="output")), NamesPredictors = NamesPredictors),2)
-      
-      #Single model predictions
-      for(l in 1:NbRunEval){
-        singleSpecies.calibrationSites.ensemblePredictions[i,1:sum(DataSplitTable[,l]),l] <- output_EF$ESM.fit[which(DataSplitTable[,l]),ef.counter*l+1]
-        singleSpecies.evaluationSites.ensemblePredictions[i,1:sum(!DataSplitTable[,l]),l] <- output_EF$ESM.fit[which(!DataSplitTable[,l]),ef.counter*l+1]
-      }
-    }
   }
-  #Running the with biomod2 and ESMs #################################################################################################
+  #Running the native SDMs and ESMs #################################################################################################
   if(ESM=="YES"){
+    sp.names.esm.ok <- NULL
     
     #Selecting the species than can be run (enough data)
     sp.names.all <- rownames(SpRunMatrix)
-    sp.names.bm.ok <- intersect(names(which(apply(SpRunMatrix,1, min) >= minNbPredictors*NbPredictors)), names(which(apply(min(colSums(DataSplitTable))-SpRunMatrix,1,min) >= minNbPredictors*NbPredictors)))
-    message(paste("The following species will be run with standard biomod2 models: ", paste(sp.names.bm.ok, sep="", collapse=", "),"\n\n",sep=""))
+    sp.names.bm.ok <- intersect(names(which(apply(SpRunMatrix,1, min) >= minNbPredictors*NbPredictors)), names(which(apply(AbsRunMatrix,1,min) >= minNbPredictors*NbPredictors)))
     sp.names.bm.droped <- setdiff(sp.names.all, sp.names.bm.ok)
     if(length(sp.names.bm.droped)>1){
-      sp.names.esm.ok <- intersect(names(which(apply(SpRunMatrix[sp.names.bm.droped,],1,min) >= minNbPredictors*2)), names(which(apply(min(colSums(DataSplitTable))-SpRunMatrix[sp.names.bm.droped,],1,min) >= minNbPredictors*2)))
-      message(paste("The following species will be run with ESM models: ", paste(sp.names.esm.ok, sep="", collapse=", "),"\n\n",sep=""))
+      sp.names.esm.ok <- intersect(names(which(apply(SpRunMatrix[sp.names.bm.droped,,drop=FALSE],1,min) >= minNbPredictors*2)), names(which(apply(AbsRunMatrix[sp.names.bm.droped,,drop=FALSE],1,min) >= minNbPredictors*2)))
       sp.names.droped <- setdiff(sp.names.all, c(sp.names.bm.ok, sp.names.esm.ok))
-      message(paste("The following species will not be modelled due to limited presence data: ", paste(sp.names.droped, sep="", collapse=", "),"\n\n",sep=""))
       sp.names.ok <- sort(c(sp.names.bm.ok, sp.names.esm.ok))
     }else{
       if(length(sp.names.bm.droped==1)){
-        if(min(SpRunMatrix[sp.names.bm.droped,]) >= minNbPredictors*2 & min(colSums(DataSplitTable))-min(SpRunMatrix[sp.names.bm.droped,])>= minNbPredictors*2)
+        if(min(SpRunMatrix[sp.names.bm.droped,]) >= minNbPredictors*2 & min(AbsRunMatrix[sp.names.bm.droped,,drop=FALSE])>= minNbPredictors*2)
           sp.names.esm.ok <- sp.names.bm.droped
-        message(paste("The following species will be run with ESM models: ", paste(sp.names.esm.ok, sep="", collapse=", "),"\n\n",sep=""))
-        message(paste("The following species will not be modelled due to limited presence data:","\n\n", sep=""))
         sp.names.ok <- sort(c(sp.names.bm.ok, sp.names.esm.ok))
       }else{
         sp.names.esm.ok <- NULL
-        message(paste("The following species will be run with ESM models:","\n\n", sep=""))
-        message(paste("The following species will not be modelled due to limited presence data:","\n\n", sep=""))
         sp.names.ok <- sort(sp.names.bm.ok)
       }
     }
     
     
+    if(length(sp.names.bm.ok))
+      message("The following species will be run with native SDM models: ",
+        paste(sp.names.bm.ok, collapse=", "))
+    if(length(sp.names.esm.ok))
+      message("The following species will be run with ESM models: ",
+        paste(sp.names.esm.ok, collapse=", "))
+    if(length(setdiff(sp.names.all, sp.names.ok)))
+      message("The following species will not be modelled due to insufficient calibration data: ",
+        paste(setdiff(sp.names.all, sp.names.ok), collapse=", "))
+
     #Creating the speciesData.calibration and speciesData.evaluation
     speciesData.calibration <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(DataSplitTable)),  NbRunEval), dimnames=list(sp.names.ok, paste("c",1:max(colSums(DataSplitTable)),sep="_"), 1:NbRunEval))
     speciesData.evaluation <- singleSpecies.evaluationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(!DataSplitTable)), NbRunEval), dimnames=list(sp.names.ok, paste("e",1:max(colSums(!DataSplitTable)),sep="_"), 1:NbRunEval))
@@ -666,105 +795,79 @@ ecospat.CCV.modeling <- function(sp.data,
     singleSpecies.calibrationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(DataSplitTable)),  NbRunEval), dimnames=list(sp.names.ok, paste("c",1:max(colSums(DataSplitTable)),sep="_"), 1:NbRunEval))
     singleSpecies.evaluationSites.ensemblePredictions <- array(data=NA, dim=c(length(sp.names.ok), max(colSums(!DataSplitTable)), NbRunEval), dimnames=list(sp.names.ok, paste("e",1:max(colSums(!DataSplitTable)),sep="_"), 1:NbRunEval))
     
-    #Running the models for all species and cross-validation runs| This part needs to be extracted if run on a cluster to increase efficiency
-    if(parallel& requireNamespace("snowfall",quietly = TRUE)){
-      snowfall::sfInit(parallel=TRUE, cpus=cpus)
-      snowfall::sfLibrary('biomod2', character.only=TRUE)
-      snowfall::sfLibrary('ecospat', character.only=TRUE)
-      snowfall::sfLibrary('gtools', character.only=TRUE)
-      snowfall::sfLapply(sp.names.bm.ok, 
-                         BiomodSF,
-                         DataSplitTable=DataSplitTable, 
-                         sp.data=sp.data, 
-                         env.data=env.data, 
-                         xy=xy, models=models.sdm, 
-                         models.options=modeling.options.sdm, 
-                         eval.metrics=eval.metrics.sdm, 
-                         ensemble.metric=ensemble.metric.sdm,
-                         VarImport = VarImport)
-      snowfall::sfLapply(sp.names.esm.ok, 
-                         ESMSF, 
-                         DataSplitTable=DataSplitTable, 
-                         sp.data=sp.data, 
-                         env.data=env.data, 
-                         xy=xy, 
-                         models=models.esm, 
-                         models.options=modeling.options.esm, 
-                         ensemble.metric=ensemble.metric.esm)
-      snowfall::sfStop( nostop=FALSE )
-    }else{
-      lapply(sp.names.bm.ok, 
-             BiomodSF,
-             DataSplitTable=DataSplitTable, 
-             sp.data=sp.data, 
-             env.data=env.data, 
-             xy=xy, models=models.sdm, 
-             models.options=modeling.options.sdm, 
-             eval.metrics=eval.metrics.sdm, 
-             ensemble.metric=ensemble.metric.sdm,
-             VarImport = VarImport)
-      lapply(sp.names.esm.ok, 
-             ESMSF, 
-             DataSplitTable=DataSplitTable, 
-             sp.data=sp.data, 
-             env.data=env.data, 
-             xy=xy, 
-             models=models.esm, 
-             models.options=modeling.options.esm, 
-             ensemble.metric=ensemble.metric.esm)
+  }
+  # Validate native ESM choices before fitting any SDM in a hybrid community.
+  if(ESM %in% c("ALL", "YES")){
+    native.species <- if(ESM == "ALL") sp.names.ok else sp.names.esm.ok
+    if(parallel || ((ESM == "ALL" || length(native.species) > 0L) &&
+       (!length(models.esm) || anyNA(models.esm) || anyDuplicated(models.esm) ||
+        !all(models.esm %in% c("GLM", "GAM", "RF", "GBM"))))){
+      stop("CCV native ESM supports sequential native GLM, GAM, RF and GBM only")
     }
-    
-    #Gathering the results
-    
-    #For the SDMs
-    for(i in sp.names.bm.ok){
-      load(paste(i,"/",i,".ccv.ensemble.models.out", sep=""))
-      
-      # Single model evaluation
-      temp.evaluations <- biomod2::get_evaluations(eval(parse(text=paste(i,".ccv.ensemble.models.out",sep=""))))
-      tmp.model.list <- unique(temp.evaluations$full.name)
-      tmp.model.list <- tmp.model.list[grep(tmp.model.list, pattern = "allRun", invert = TRUE)]
-      # R. Patin 2022/04: The following code do not work for full model so I subset the list of model
-      
-      for (l in seq_along(tmp.model.list)) {
-        singleSpecies.ensembleEvaluationScore[,i,l] <- 
-          temp.evaluations$validation[
-            which(temp.evaluations$full.name == tmp.model.list[l])
-            ] ## Error but what they wanted???
+  }
+  # Both SDM-only and hybrid SDM species share the same full-predictor SDM adapter.
+  if(ESM %in% c("NO", "YES")){
+    sdm.species <- if(ESM == "NO") sp.names.ok else sp.names.bm.ok
+    for(i in sdm.species){
+      output <- if(length(models.sdm) == 1L)
+        .ecospat.ccv.sdm(as.numeric(sp.data[,i]), env.data,
+          DataSplitTable, ensemble.metric, VarImport, algorithm = models.sdm) else
+        .ecospat.ccv.sdm.ensemble(as.numeric(sp.data[,i]), env.data,
+          DataSplitTable, ensemble.metric, VarImport, algorithms = models.sdm)
+      singleSpecies.ensembleEvaluationScore[,i,] <- output$validation
+      singleSpecies.ensembleVariableImportance[,i,] <- output$importance
+      for(l in seq_len(NbRunEval)){
+        singleSpecies.calibrationSites.ensemblePredictions[i,seq_len(sum(DataSplitTable[,l])),l] <- output$predictions[DataSplitTable[,l],l]
+        singleSpecies.evaluationSites.ensemblePredictions[i,seq_len(sum(!DataSplitTable[,l])),l] <- output$predictions[!DataSplitTable[,l],l]
       }
+    }
+  }
 
-      #Single model variable importance
-      temp.variableimprtance <- biomod2::get_variables_importance(eval(parse(text=paste(i,".ccv.ensemble.models.out",sep=""))), full.name = tmp.model.list)
-      
-      temp.varimp.mean <- stats::aggregate(data = temp.variableimprtance, var.imp ~ full.name + expl.var, FUN = 'mean', simplify = TRUE, na.rm = TRUE)
-      # singleSpecies.ensembleVariableImportance[,i,] <- round(apply(temp.variableimprtance,c(1,3), mean, na.rm = TRUE),2)
-      singleSpecies.ensembleVariableImportance[,i,] <- round(as.matrix(reshape(temp.varimp.mean, idvar = "expl.var", timevar = "full.name", direction = "wide")[,-1]),2)
-      
-      #Single model predictions
-      temp.predictions <- biomod2::get_predictions(eval(parse(text=paste(i,".ccv.ensemble.models.out",sep=""))), model.as.col = TRUE, full.name = tmp.model.list)
-      for(l in 1:dim(temp.predictions)[2]){
-        singleSpecies.calibrationSites.ensemblePredictions[i,1:sum(DataSplitTable[,l]),l] <- temp.predictions[which(DataSplitTable[,l]),l]
-        singleSpecies.evaluationSites.ensemblePredictions[i,1:sum(!DataSplitTable[,l]),l] <- temp.predictions[which(!DataSplitTable[,l]),l]
-      }
-    }
-    
-    #For the ESMs
-    if(!is.null(sp.names.esm.ok)){
-      for(i in sp.names.esm.ok){
-        load(list.files(path=paste("ESM.BIOMOD.output_",i,sep=""), pattern="ESM_EnsembleModeling", full.names = TRUE))
-        output_EF <- eval(parse(text="output"))
-        load(list.files(path=paste("ESM.BIOMOD.output_",i,sep=""), pattern="ESM_Modeling", full.names = TRUE))
-        
-        #Single model evaluation
-        singleSpecies.ensembleEvaluationScore[,i,] <- t(output_EF$ESM.evaluations[seq(ef.counter,dim(output_EF$ESM.evaluations)[1], ef.counter),c(5,11,6)])
-        #Single model variable importance
-        singleSpecies.ensembleVariableImportance[,i,] <- round(get.ESMvariableContribution(output_EF = output_EF, output = eval(parse(text="output")), NamesPredictors = NamesPredictors),2)
-        
-        #Single model predictions
-        for(l in 1:NbRunEval){
-          singleSpecies.calibrationSites.ensemblePredictions[i,1:sum(DataSplitTable[,l]),l] <- output_EF$ESM.fit[which(DataSplitTable[,l]),ef.counter*l+1]
-          singleSpecies.evaluationSites.ensemblePredictions[i,1:sum(!DataSplitTable[,l]),l] <- output_EF$ESM.fit[which(!DataSplitTable[,l]),ef.counter*l+1]
+  # Shared native ESM adapter for ALL and hybrid ESM species.
+  if(ESM %in% c("ALL", "YES")){
+    native.metric <- if(ensemble.metric.esm == "KAPPA") "Kappa" else ensemble.metric.esm
+    for(i in native.species){
+      output <- ecospat.ESM.Modeling(
+        data = list(response = as.numeric(sp.data[,i]), predictors = env.data, species = i),
+        DataSplitTable = DataSplitTable, weighting.score = native.metric,
+        models = models.esm, Prevalence = NULL, modeling.id = "ccv",
+        models.options = modeling.options.esm, parallel = FALSE)
+      output_EF <- ecospat.ESM.EnsembleModeling(output,
+        weighting.score = native.metric, models = models.esm, pooled.evaluation = FALSE)
+      # Historical contributions pool bivariate weights, in pair-major order.
+      contribution.output <- output_EF
+      contribution.keys <- as.vector(outer(models.esm, colnames(output$pairs),
+        function(algorithm, pair) paste0(algorithm, ".ESM.BIOMOD.", pair)))
+      contribution.output$weights <- output_EF$weights[contribution.keys]
+      # Only evaluated threshold exclusions with a usable Full diagnostic are zeros.
+      evaluations <- output_EF$bivariate.evaluations
+      for(k in which(!contribution.keys %in% names(output_EF$weights))){
+        pair <- rep(colnames(output$pairs), each=length(models.esm))[k]
+        algorithm <- rep(models.esm, times=ncol(output$pairs))[k]
+        if(is.null(evaluations)) next
+        scores <- evaluations[evaluations$pair.id == pair, , drop=FALSE]
+        if("algorithm" %in% names(scores))
+          scores <- scores[scores$algorithm == algorithm, , drop=FALSE]
+        full <- scores$calibration[scores$RUN == "Full"]
+        validation <- scores$validation[scores$RUN != "Full"]
+        if(length(full) == 1L && is.finite(full) && any(is.finite(validation))){
+          weight <- round(mean(validation[is.finite(validation)]), 4)
+          cutoff <- if(native.metric == "AUC") 0.5 else 0
+          if(weight <= cutoff || weight <= 0) contribution.output$weights[k] <- 0
         }
+      }
+      singleSpecies.ensembleVariableImportance[,i,] <- round(
+        get.ESMvariableContribution(contribution.output, output, NamesPredictors), 2)
+      technique <- if(length(models.esm) > 1L) "EF" else models.esm
+      for(l in seq_len(NbRunEval)){
+        run <- paste0("RUN", l)
+        score <- output_EF$ESM.evaluations[output_EF$ESM.evaluations$RUN == run &
+                                         output_EF$ESM.evaluations$technique == technique,
+                                         c("Kappa", "TSS", "AUC"), drop = FALSE]
+        singleSpecies.ensembleEvaluationScore[,i,l] <- as.numeric(score[1,])
+        prediction <- output_EF$ESM.fit[[paste0(run, "_", technique, "_ESM")]]
+        singleSpecies.calibrationSites.ensemblePredictions[i,seq_len(sum(DataSplitTable[,l])),l] <- prediction[DataSplitTable[,l]]
+        singleSpecies.evaluationSites.ensemblePredictions[i,seq_len(sum(!DataSplitTable[,l])),l] <- prediction[!DataSplitTable[,l]]
       }
     }
   }
@@ -783,34 +886,16 @@ ecospat.CCV.modeling <- function(sp.data,
   
   #Extracting the data from the CCV.Modelling output
   for(i in 1:dim(DataSplitTable)[2]){
-    all.predictions.caliSites[DataSplitTable[,i],,i] <- t(singleSpecies.calibrationSites.ensemblePredictions[,,i])[1:dim(all.predictions.caliSites[DataSplitTable[,i],,i])[1]]
-    all.predictions.evalSites[!DataSplitTable[,i],,i] <- t(singleSpecies.evaluationSites.ensemblePredictions[,,i])[1:dim(all.predictions.evalSites[!DataSplitTable[,i],,i])[1]]
+    all.predictions.caliSites[DataSplitTable[,i],dimnames(singleSpecies.calibrationSites.ensemblePredictions)[[1]],i] <- aperm(singleSpecies.calibrationSites.ensemblePredictions[,seq_len(sum(DataSplitTable[,i])),i,drop=FALSE], c(2,1,3))
+    all.predictions.evalSites[!DataSplitTable[,i],dimnames(singleSpecies.evaluationSites.ensemblePredictions)[[1]],i] <- aperm(singleSpecies.evaluationSites.ensemblePredictions[,seq_len(sum(!DataSplitTable[,i])),i,drop=FALSE], c(2,1,3))
   }
   
   #Making the average prediction per site
   allSites.averagePredictions.cali <- apply(all.predictions.caliSites, 1:2, mean, na.rm = TRUE)
   allSites.averagePredictions.eval <- apply(all.predictions.evalSites, 1:2, mean, na.rm = TRUE)
   
-  #Writing the final output files ##############################################################################################
-  save(singleSpecies.ensembleEvaluationScore, file="singleSpecies.ensembleEvaluationScore.RData")
-  save(singleSpecies.calibrationSites.ensemblePredictions, file="singleSpecies.calibrationSites.ensemblePredictions.RData")
-  save(singleSpecies.evaluationSites.ensemblePredictions, file="singleSpecies.evaluationSites.ensemblePredictions.RData")
-  save(singleSpecies.ensembleVariableImportance, file="singleSpecies.ensembleVariableImportance.RData")
-  save(DataSplitTable, file="DataSplitTable.RData")
-  save(speciesData.calibration, file="speciesData.calibration.RData")
-  save(speciesData.evaluation, file="speciesData.evaluation.RData")
-  save(allSites.averagePredictions.cali, file="allSites.averagePredictions.cali.RData")
-  save(allSites.averagePredictions.eval, file="allSites.averagePredictions.eval.RData")
   ccv.modeling.data <- list(modeling.id = modeling.id,
-                            output.files = c("singleSpecies.ensembleEvaluationScore.RData",
-                                             "singleSpecies.calibrationSites.ensemblePredictions.RData",
-                                             "singleSpecies.evaluationSites.ensemblePredictions.RData",
-                                             "singleSpecies.ensembleVariableImportance.RData",
-                                             "DataSplitTable.RData",
-                                             "speciesData.calibration.RData",
-                                             "speciesData.evaluation.RData",
-                                             "allSites.averagePredictions.cali.RData",
-                                             "allSites.averagePredictions.eval.RData"),
+                            output.files = character(),
                             speciesData.calibration = speciesData.calibration,
                             speciesData.evaluation = speciesData.evaluation,
                             speciesData.full = sp.data,
@@ -821,9 +906,6 @@ ecospat.CCV.modeling <- function(sp.data,
                             singleSpecies.evaluationSites.ensemblePredictions=singleSpecies.evaluationSites.ensemblePredictions,
                             allSites.averagePredictions.cali=allSites.averagePredictions.cali,
                             allSites.averagePredictions.eval=allSites.averagePredictions.eval)
-  save(ccv.modeling.data, file=paste("../",modeling.id,".ccv.modeling.RData", sep=""))
-  setwd("../")
-  detach("package:biomod2")
   return(ccv.modeling.data)
 }
 
@@ -842,7 +924,9 @@ ecospat.CCV.modeling <- function(sp.data,
 #FUNCTION'S ARGUMENTS
 #ccv.modeling.data     an output from ecospat.CCV.modeling function
 #thresholds            a selection of thresholding methods used for the community building (FIXED, MAX.KAPPA, MAX.ACCURACY, MAX.TSS, SENS_SPEC, MAX.ROC, OBS.PREVALENCE, AVG.PROBABILITY, MCE, PS_SDM, MEM)
-#community.metrics     a selection of community evaluation metrics to be calculated for each selected threshold (SR.deviation, community.AUC, community.overprediction ,community.underprediction, community.accuracy, community.sensitivity, community.specificity, community.kappa, community.tss, Sorensen, Jaccard, Simpson)
+# community.metrics: SR.deviation, community.overprediction, community.underprediction,
+# community.accuracy, community.sensitivity, community.specificity, community.kappa,
+# community.tss, Sorensen, Jaccard and Simpson.
 #parallel              binary variable if parallel computing is allowed
 #cpus                  if parallel true the number of cpus to use
 #fix.threshold         if FIXED selected as threshold this is the value used
@@ -875,6 +959,23 @@ ecospat.CCV.modeling <- function(sp.data,
 # ecospat.CCV.modelling
 
 
+# Validate actual subset observations, excluding only structural padding.
+.ecospat.ccv.check.observations <- function(data) {
+  for(type in c("calibration", "evaluation")) {
+    mask <- if(type == "calibration") data$DataSplitTable else !data$DataSplitTable
+    x <- data[[paste0("speciesData.", type)]]
+    for(run in seq_len(ncol(mask)))
+      if(!.ecospat.ccv.complete.binary(x[,seq_len(sum(mask[,run])),run,drop=FALSE]))
+        stop("Community evaluation requires complete binary observations in actual subset rows; missing responses have no defined policy")
+  }
+}
+
+# Preserve species and site axes when extracting a compact CCV run.
+.ecospat.ccv.site.species <- function(x, run) {
+  t(matrix(x[,,run,drop=FALSE], nrow=dim(x)[1], ncol=dim(x)[2],
+           dimnames=dimnames(x)[1:2]))
+}
+
 ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
                                                 thresholds= c("MAX.KAPPA", "MAX.ROC","PS_SDM"),
                                                 community.metrics=c("SR.deviation","Sorensen"),
@@ -884,9 +985,7 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
                                                 MCE=5,
                                                 MEM=NULL){
   
-  #Loading the packages needed (they should all be installed by ecospat library)
-  #require(snowfall)
-  #require(PresenceAbsence)
+  # Parallel community evaluation uses the optional snowfall package.
   
   #Checking all the input data
   stopifnot(names(ccv.modeling.data)==c("modeling.id",
@@ -901,6 +1000,14 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
                                         "singleSpecies.evaluationSites.ensemblePredictions",
                                         "allSites.averagePredictions.cali",
                                         "allSites.averagePredictions.eval"))
+  .ecospat.ccv.check.observations(ccv.modeling.data)
+  # Nonfinite predictions are unavailable, never presences or absences.
+  for(field in c("singleSpecies.calibrationSites.ensemblePredictions",
+                 "singleSpecies.evaluationSites.ensemblePredictions")) {
+    p <- ccv.modeling.data[[field]]
+    p[!is.finite(p)] <- NA_real_
+    ccv.modeling.data[[field]] <- p
+  }
   possible.thresholds <- c("FIXED", 
                            "MAX.KAPPA",
                            "MAX.ACCURACY",
@@ -937,7 +1044,8 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
   
   #Calculating the community evaluation metrics
   community.metrics.calculation <- function(errors, potential.community.metrics){
-    temp.matrix <- matrix(data=NA, nrow=1, ncol=length(potential.community.metrics))
+    temp.matrix <- matrix(data=NA_real_, nrow=1, ncol=length(potential.community.metrics))
+    if(any(!is.finite(errors))) return(temp.matrix)
     a <- length(which(errors == 3)) #True Positives
     b <- length(which(errors == 2)) #False Positives
     c <- length(which(errors == 1)) #False Negatives
@@ -949,42 +1057,42 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
     
     #Community.overprediction
     if(b==0 & d==0){
-      temp.matrix[2] <- 0
+      temp.matrix[2] <- NA_real_
     }else{
       temp.matrix[2] <-  round(b/(b + d), digits=3)
     }
     
     #Community.underprediction
     if(a==0 & c==0){
-      temp.matrix[3] <- 0
+      temp.matrix[3] <- NA_real_
     }else{
       temp.matrix[3] <- round(c/(a + c), digits=3)
     }
     
     #Community.accuracy
     if(n==0){
-      temp.matrix[4] <- 1
+      temp.matrix[4] <- NA_real_
     }else{
       temp.matrix[4] <- round((a + d)/n, digits=3)
     }
     
     #Community.sensitivity
     if(a==0 & c==0){
-      temp.matrix[5] <- 1
+      temp.matrix[5] <- NA_real_
     }else{
       temp.matrix[5] <- round(a/(a + c), digits=3)
     }
     
     #Community.specificity
     if(b==0 & d==0){
-      temp.matrix[6] <- 1
+      temp.matrix[6] <- NA_real_
     }else{
       temp.matrix[6] <- round(d/(b + d), digits=3)
     }
     
     #community.kappa
     if(n==0){
-      temp.matrix[7] <- 1
+      temp.matrix[7] <- NA_real_
     }else{
       temp.matrix[7] <- round((((a + d)/n) - (((a + c) * (a + b) + (b + d) * (d + c))/(n^2)))/(1 - (((a + c) * (a + b) + (b + d) * (d + c))/(n^2))), digits=3)
     }
@@ -1013,11 +1121,12 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
       temp.matrix[11] <- round(a/min(c(a+b,a+c)), digits=3)
     }
     
+    temp.matrix[!is.finite(temp.matrix)] <- NA_real_
     return(temp.matrix)
   }
   
   #Community evaluation metrics calculation
-  community.compairison <- function(sp.data.cali, sp.data.eval, PA.cali, PA.eval, community.metrics, save.dir, run){
+  community.compairison <- function(sp.data.cali, sp.data.eval, PA.cali, PA.eval, community.metrics){
     
     #Naming the potential community evalutaion metrics
     potential.community.metrics <- c("SR.deviation",
@@ -1045,18 +1154,19 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
     
     #Calculating all the metrics and then selection of the ones desired for the output
     community.metrics.cali[,] <- t(apply(error.matrix.cali, 1, community.metrics.calculation, potential.community.metrics=potential.community.metrics))
-    community.metrics.cali.selected <- community.metrics.cali[,community.metrics]
+    community.metrics.cali.selected <- community.metrics.cali[,community.metrics,drop=FALSE]
     community.metrics.eval[,] <- t(apply(error.matrix.eval, 1, community.metrics.calculation, potential.community.metrics=potential.community.metrics))
-    community.metrics.eval.selected <- community.metrics.eval[,community.metrics]
+    community.metrics.eval.selected <- community.metrics.eval[,community.metrics,drop=FALSE]
     
-    #Writing all the results
-    save(community.metrics.cali.selected, file=paste(save.dir,"community.metrics.cali_",run,".RData", sep=""))
-    save(community.metrics.eval.selected, file=paste(save.dir,"community.metrics.eval_",run,".RData", sep=""))
+    list(PA.cali = PA.cali, PA.eval = PA.eval,
+         metrics.cali = community.metrics.cali.selected,
+         metrics.eval = community.metrics.eval.selected)
   }
   
   
   #Calculating the community evaluations ######################################################################
   community.thresholding <- function(run, ccv.modeling.data, thresholds, community.metrics, fix.threshold, MCE, MEM){
+    results <- list()
     
     #-------------------------------------------------
     #Thresholding by fixed threshold
@@ -1064,40 +1174,35 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
     if("FIXED" %in% thresholds){
       #Converting probabilities to binary
       #Calibration data
-      PA.FIXED.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
+      PA.FIXED.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
       PA.FIXED.cali[PA.FIXED.cali >= fix.threshold] <- 1
       PA.FIXED.cali[PA.FIXED.cali < fix.threshold] <- 0
       #Evaluation data
-      PA.FIXED.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.FIXED.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       PA.FIXED.eval[PA.FIXED.eval >= fix.threshold] <- 1
       PA.FIXED.eval[PA.FIXED.eval < fix.threshold] <- 0
       
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/FIXED", sep=""), recursive=TRUE)
-      save(PA.FIXED.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/FIXED/PA.FIXED.cali_",run,".RData", sep=""))
-      save(PA.FIXED.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/FIXED/PA.FIXED.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["FIXED"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.FIXED.cali,
                             PA.eval = PA.FIXED.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/FIXED/FIXED_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by Max Kappa
     #-------------------------------------------------
     if("MAX.KAPPA" %in% thresholds){
-      PA.MAX.KAPPA.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.MAX.KAPPA.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.MAX.KAPPA.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.MAX.KAPPA.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.MAX.KAPPA.cali)[2]){
-        if(sum(!is.na(PA.MAX.KAPPA.cali[,s]))==0){
+        if(any(!is.finite(PA.MAX.KAPPA.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.MAX.KAPPA.cali[,s] <- NA
           PA.MAX.KAPPA.eval[,s] <- NA
         }else{
           MAX.KAPPA.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.MAX.KAPPA.cali)[1]),
-                                                                            t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                            t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                            .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                            .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                     threshold=101, opt.methods=4)[,2]
           PA.MAX.KAPPA.cali[PA.MAX.KAPPA.cali[,s] >= MAX.KAPPA.threshold,s] <- 1
           PA.MAX.KAPPA.cali[PA.MAX.KAPPA.cali[,s] <= MAX.KAPPA.threshold,s] <- 0
@@ -1105,32 +1210,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.MAX.KAPPA.eval[PA.MAX.KAPPA.eval[,s] <= MAX.KAPPA.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.KAPPA", sep=""), recursive=TRUE)
-      save(PA.MAX.KAPPA.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.KAPPA/PA.MAX.KAPPA.cali_",run,".RData", sep=""))
-      save(PA.MAX.KAPPA.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.KAPPA/PA.MAX.KAPPA.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["MAX.KAPPA"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.MAX.KAPPA.cali,
                             PA.eval = PA.MAX.KAPPA.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.KAPPA/MAX.KAPPA_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by Max Accuracy
     #-------------------------------------------------
     if("MAX.ACCURACY" %in% thresholds){
-      PA.MAX.ACCURACY.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.MAX.ACCURACY.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.MAX.ACCURACY.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.MAX.ACCURACY.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.MAX.ACCURACY.cali)[2]){
-        if(sum(!is.na(PA.MAX.ACCURACY.cali[,s]))==0){
+        if(any(!is.finite(PA.MAX.ACCURACY.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.MAX.ACCURACY.cali[,s] <- NA
           PA.MAX.ACCURACY.eval[,s] <- NA
         }else{
           MAX.ACCURACY.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.MAX.ACCURACY.cali)[1]),
-                                                                               t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                               t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                               .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                               .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                        threshold=101, opt.methods=5)[,2]
           PA.MAX.ACCURACY.cali[PA.MAX.ACCURACY.cali[,s] >= MAX.ACCURACY.threshold,s] <- 1
           PA.MAX.ACCURACY.cali[PA.MAX.ACCURACY.cali[,s] <= MAX.ACCURACY.threshold,s] <- 0
@@ -1138,32 +1238,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.MAX.ACCURACY.eval[PA.MAX.ACCURACY.eval[,s] <= MAX.ACCURACY.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ACCURACY", sep=""), recursive=TRUE)
-      save(PA.MAX.ACCURACY.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ACCURACY/PA.MAX.ACCURACY.cali_",run,".RData", sep=""))
-      save(PA.MAX.ACCURACY.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ACCURACY/PA.MAX.ACCURACY.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["MAX.ACCURACY"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.MAX.ACCURACY.cali,
                             PA.eval = PA.MAX.ACCURACY.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ACCURACY/MAX.ACCURACY_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by Max TSS
     #-------------------------------------------------
     if("MAX.TSS" %in% thresholds){
-      PA.MAX.TSS.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.MAX.TSS.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.MAX.TSS.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.MAX.TSS.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.MAX.TSS.cali)[2]){
-        if(sum(!is.na(PA.MAX.TSS.cali[,s]))==0){
+        if(any(!is.finite(PA.MAX.TSS.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.MAX.TSS.cali[,s] <- NA
           PA.MAX.TSS.eval[,s] <- NA
         }else{
           MAX.TSS.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.MAX.TSS.cali)[1]),
-                                                                          t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                          t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                          .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                          .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                   threshold=101, opt.methods=3)[,2]
           PA.MAX.TSS.cali[PA.MAX.TSS.cali[,s] >= MAX.TSS.threshold,s] <- 1
           PA.MAX.TSS.cali[PA.MAX.TSS.cali[,s] <= MAX.TSS.threshold,s] <- 0
@@ -1171,32 +1266,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.MAX.TSS.eval[PA.MAX.TSS.eval[,s] <= MAX.TSS.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.TSS", sep=""), recursive=TRUE)
-      save(PA.MAX.TSS.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.TSS/PA.MAX.TSS.cali_",run,".RData", sep=""))
-      save(PA.MAX.TSS.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.TSS/PA.MAX.TSS.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["MAX.TSS"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.MAX.TSS.cali,
                             PA.eval = PA.MAX.TSS.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.TSS/MAX.TSS_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by SENS_SPEC
     #-------------------------------------------------
     if("SENS_SPEC" %in% thresholds){
-      PA.SENS_SPEC.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.SENS_SPEC.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.SENS_SPEC.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.SENS_SPEC.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.SENS_SPEC.cali)[2]){
-        if(sum(!is.na(PA.SENS_SPEC.cali[,s]))==0){
+        if(any(!is.finite(PA.SENS_SPEC.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.SENS_SPEC.cali[,s] <- NA
           PA.SENS_SPEC.eval[,s] <- NA
         }else{
           SENS_SPEC.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.SENS_SPEC.cali)[1]),
-                                                                            t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                            t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                            .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                            .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                     threshold=101, opt.methods=2)[,2]
           PA.SENS_SPEC.cali[PA.SENS_SPEC.cali[,s] >= SENS_SPEC.threshold,s] <- 1
           PA.SENS_SPEC.cali[PA.SENS_SPEC.cali[,s] <= SENS_SPEC.threshold,s] <- 0
@@ -1204,32 +1294,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.SENS_SPEC.eval[PA.SENS_SPEC.eval[,s] <= SENS_SPEC.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/SENS_SPEC", sep=""), recursive=TRUE)
-      save(PA.SENS_SPEC.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/SENS_SPEC/PA.SENS_SPEC.cali_",run,".RData", sep=""))
-      save(PA.SENS_SPEC.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/SENS_SPEC/PA.SENS_SPEC.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["SENS_SPEC"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.SENS_SPEC.cali,
                             PA.eval = PA.SENS_SPEC.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/SENS_SPEC/SENS_SPEC_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by Max ROC
     #-------------------------------------------------
     if("MAX.ROC" %in% thresholds){
-      PA.MAX.ROC.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.MAX.ROC.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.MAX.ROC.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.MAX.ROC.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.MAX.ROC.cali)[2]){
-        if(sum(!is.na(PA.MAX.ROC.cali[,s]))==0){
+        if(any(!is.finite(PA.MAX.ROC.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.MAX.ROC.cali[,s] <- NA
           PA.MAX.ROC.eval[,s] <- NA
         }else{
           MAX.ROC.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.MAX.ROC.cali)[1]),
-                                                                          t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                          t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                          .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                          .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                   threshold=101, opt.methods=9)[,2]
           PA.MAX.ROC.cali[PA.MAX.ROC.cali[,s] >= MAX.ROC.threshold,s] <- 1
           PA.MAX.ROC.cali[PA.MAX.ROC.cali[,s] <= MAX.ROC.threshold,s] <- 0
@@ -1237,32 +1322,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.MAX.ROC.eval[PA.MAX.ROC.eval[,s] <= MAX.ROC.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ROC", sep=""), recursive=TRUE)
-      save(PA.MAX.ROC.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ROC/PA.MAX.ROC.cali_",run,".RData", sep=""))
-      save(PA.MAX.ROC.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ROC/PA.MAX.ROC.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["MAX.ROC"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.MAX.ROC.cali,
                             PA.eval = PA.MAX.ROC.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/MAX.ROC/MAX.ROC_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by Observed Prevalence
     #-------------------------------------------------
     if("OBS.PREVALENCE" %in% thresholds){
-      PA.OBS.PREVALENCE.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.OBS.PREVALENCE.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.OBS.PREVALENCE.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.OBS.PREVALENCE.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.OBS.PREVALENCE.cali)[2]){
-        if(sum(!is.na(PA.OBS.PREVALENCE.cali[,s]))==0){
+        if(any(!is.finite(PA.OBS.PREVALENCE.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.OBS.PREVALENCE.cali[,s] <- NA
           PA.OBS.PREVALENCE.eval[,s] <- NA
         }else{
           OBS.PREVALENCE.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.OBS.PREVALENCE.cali)[1]),
-                                                                                 t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                                 t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                                 .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                                 .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                          threshold=101, opt.methods=6)[,2]
           PA.OBS.PREVALENCE.cali[PA.OBS.PREVALENCE.cali[,s] >= OBS.PREVALENCE.threshold,s] <- 1
           PA.OBS.PREVALENCE.cali[PA.OBS.PREVALENCE.cali[,s] <= OBS.PREVALENCE.threshold,s] <- 0
@@ -1270,32 +1350,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.OBS.PREVALENCE.eval[PA.OBS.PREVALENCE.eval[,s] <= OBS.PREVALENCE.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/OBS.PREVALENCE", sep=""), recursive=TRUE)
-      save(PA.OBS.PREVALENCE.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/OBS.PREVALENCE/PA.OBS.PREVALENCE.cali_",run,".RData", sep=""))
-      save(PA.OBS.PREVALENCE.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/OBS.PREVALENCE/PA.OBS.PREVALENCE.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["OBS.PREVALENCE"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.OBS.PREVALENCE.cali,
                             PA.eval = PA.OBS.PREVALENCE.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/OBS.PREVALENCE/OBS.PREVALENCE_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by Avg Probability
     #-------------------------------------------------
     if("AVG.PROBABILITY" %in% thresholds){
-      PA.AVG.PROBABILITY.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.AVG.PROBABILITY.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.AVG.PROBABILITY.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.AVG.PROBABILITY.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.AVG.PROBABILITY.cali)[2]){
-        if(sum(!is.na(PA.AVG.PROBABILITY.cali[,s]))==0){
+        if(any(!is.finite(PA.AVG.PROBABILITY.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.AVG.PROBABILITY.cali[,s] <- NA
           PA.AVG.PROBABILITY.eval[,s] <- NA
         }else{
           AVG.PROBABILITY.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.AVG.PROBABILITY.cali)[1]),
-                                                                                  t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                                  t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                                  .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                                  .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                                           threshold=101, opt.methods=8)[,2]
           PA.AVG.PROBABILITY.cali[PA.AVG.PROBABILITY.cali[,s] >= AVG.PROBABILITY.threshold,s] <- 1
           PA.AVG.PROBABILITY.cali[PA.AVG.PROBABILITY.cali[,s] <= AVG.PROBABILITY.threshold,s] <- 0
@@ -1303,32 +1378,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.AVG.PROBABILITY.eval[PA.AVG.PROBABILITY.eval[,s] <= AVG.PROBABILITY.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/AVG.PROBABILITY", sep=""), recursive=TRUE)
-      save(PA.AVG.PROBABILITY.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/AVG.PROBABILITY/PA.AVG.PROBABILITY.cali_",run,".RData", sep=""))
-      save(PA.AVG.PROBABILITY.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/AVG.PROBABILITY/PA.AVG.PROBABILITY.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["AVG.PROBABILITY"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.AVG.PROBABILITY.cali,
                             PA.eval = PA.AVG.PROBABILITY.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/AVG.PROBABILITY/AVG.PROBABILITY_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by MCE
     #-------------------------------------------------
     if("MCE" %in% thresholds){
-      PA.MCE.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.MCE.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.MCE.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.MCE.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       for(s in 1:dim(PA.MCE.cali)[2]){
-        if(sum(!is.na(PA.MCE.cali[,s]))==0){
+        if(any(!is.finite(PA.MCE.cali[seq_len(sum(ccv.modeling.data$DataSplitTable[,run])),s]))){
           PA.MCE.cali[,s] <- NA
           PA.MCE.eval[,s] <- NA
         }else{
           MCE.threshold <- PresenceAbsence::optimal.thresholds(DATA=na.omit(data.frame(unlist(dimnames(PA.MCE.cali)[1]),
-                                                                      t(ccv.modeling.data$speciesData.calibration[,,run])[,s],
-                                                                      t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])[,s]/1000)), 
+                                                                      .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run)[,s],
+                                                                      .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)[,s]/1000)), 
                                               threshold=101, opt.methods=10, req.sens=(100-MCE)/100)[,2]
           PA.MCE.cali[PA.MCE.cali[,s] >= MCE.threshold,s] <- 1
           PA.MCE.cali[PA.MCE.cali[,s] <= MCE.threshold,s] <- 0
@@ -1336,28 +1406,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.MCE.eval[PA.MCE.eval[,s] <= MCE.threshold,s] <- 0
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/MCE", sep=""), recursive=TRUE)
-      save(PA.MCE.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MCE/PA.MCE.cali_",run,".RData", sep=""))
-      save(PA.MCE.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MCE/PA.MCE.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["MCE"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.MCE.cali,
                             PA.eval = PA.MCE.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/MCE/MCE_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by PS_SDM
     #-------------------------------------------------
     if("PS_SDM" %in% thresholds){
-      PA.PS_SDM.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.PS_SDM.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.PS_SDM.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.PS_SDM.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       #SR calculation
       SR.cali <- rowSums(PA.PS_SDM.cali, na.rm = TRUE)
       SR.eval <- rowSums(PA.PS_SDM.eval, na.rm = TRUE)
       for(p in 1:dim(PA.PS_SDM.cali)[1]){
+        if(any(!is.finite(PA.PS_SDM.cali[p,]))) {
+          PA.PS_SDM.cali[p,] <- NA_real_
+          next
+        }
         if(round(SR.cali[p])==0){
           PA.PS_SDM.cali[p,] <- 0
         }else{
@@ -1367,6 +1436,10 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
         }
       }
       for(p in 1:dim(PA.PS_SDM.eval)[1]){
+        if(any(!is.finite(PA.PS_SDM.eval[p,]))) {
+          PA.PS_SDM.eval[p,] <- NA_real_
+          next
+        }
         if(round(SR.eval[p])==0){
           PA.PS_SDM.eval[p,] <- 0
         }else{
@@ -1375,28 +1448,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.PS_SDM.eval[p,PA.PS_SDM.eval[p,]<as.numeric(pS_SDM.threshold)] <- 0    
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/PS_SDM", sep=""), recursive = TRUE)
-      save(PA.PS_SDM.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/PS_SDM/PA.PS_SDM.cali_",run,".RData", sep=""))
-      save(PA.PS_SDM.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/PS_SDM/PA.PS_SDM.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["PS_SDM"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.PS_SDM.cali,
                             PA.eval = PA.PS_SDM.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/PS_SDM/PS_SDM_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
     
     #-------------------------------------------------
     #Thresholding by MEM
     #-------------------------------------------------
     if("MEM" %in% thresholds){
-      PA.MEM.cali <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,run])/1000
-      PA.MEM.eval <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,run])/1000
+      PA.MEM.cali <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, run)/1000
+      PA.MEM.eval <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, run)/1000
       #SR calculation
       SR.cali <- MEM[which(ccv.modeling.data$DataSplitTable[,run])]
       SR.eval <- MEM[which(!ccv.modeling.data$DataSplitTable[,run])]
       for(p in 1:length(SR.cali)){
+        if(any(!is.finite(PA.MEM.cali[p,])) || !is.finite(SR.cali[p])) {
+          PA.MEM.cali[p,] <- NA_real_
+          next
+        }
         if(round(SR.cali[p])==0){
           PA.MEM.cali[p,] <- 0
         }else{
@@ -1406,6 +1478,10 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
         }
       }
       for(p in 1:length(SR.eval)){
+        if(any(!is.finite(PA.MEM.eval[p,])) || !is.finite(SR.eval[p])) {
+          PA.MEM.eval[p,] <- NA_real_
+          next
+        }
         if(round(SR.eval[p])==0){
           PA.MEM.eval[p,] <- 0
         }else{
@@ -1414,17 +1490,13 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
           PA.MEM.eval[p,PA.MEM.eval[p,]<=as.numeric(MEM.threshold)] <- 0    
         }
       }
-      dir.create(paste(ccv.modeling.data$modeling.id, "/Thresholding/MEM", sep=""), recursive = TRUE)
-      save(PA.MEM.cali, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MEM/PA.MEM.cali_",run,".RData", sep=""))
-      save(PA.MEM.eval, file=paste(ccv.modeling.data$modeling.id, "/Thresholding/MEM/PA.MEM.eval_",run,".RData", sep=""))
-      community.compairison(sp.data.cali=t(ccv.modeling.data$speciesData.calibration[,,run]), 
-                            sp.data.eval= t(ccv.modeling.data$speciesData.evaluation[,,run]),
+      results[["MEM"]] <- community.compairison(sp.data.cali=.ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, run),
+                            sp.data.eval= .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, run),
                             PA.cali= PA.MEM.cali,
                             PA.eval = PA.MEM.eval,
-                            community.metrics = community.metrics,
-                            save.dir=paste(ccv.modeling.data$modeling.id, "/Thresholding/MEM/MEM_", sep=""),
-                            run=run)
+                            community.metrics = community.metrics)
     }
+    results
   }
   
   ##############################################################################################################
@@ -1436,9 +1508,9 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
     #Run the stuff
     snowfall::sfInit(parallel=TRUE, cpus=cpus)
     snowfall::sfLibrary('PresenceAbsence', character.only=TRUE)
-    snowfall::sfExport('community.metrics.calculation')
+    snowfall::sfExport('.ecospat.ccv.site.species', 'community.metrics.calculation')
     snowfall::sfExport('community.compairison')
-    snowfall::sfLapply(1:dim(ccv.modeling.data$DataSplitTable)[2], 
+    run.results <- snowfall::sfLapply(1:dim(ccv.modeling.data$DataSplitTable)[2],
                        community.thresholding,
                        ccv.modeling.data=ccv.modeling.data, 
                        thresholds=thresholds, 
@@ -1448,14 +1520,7 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
                        MEM=MEM)
     snowfall::sfStop( nostop=FALSE )
   }else{
-    lapply(1:dim(ccv.modeling.data$DataSplitTable)[2], 
-           community.thresholding,
-           ccv.modeling.data=ccv.modeling.data, 
-           thresholds=thresholds, 
-           community.metrics=community.metrics, 
-           fix.threshold=fix.threshold, 
-           MCE=MCE, 
-           MEM=MEM)
+    run.results <- NULL
   }
   
   #Gathering all the results
@@ -1490,33 +1555,27 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
                                          unlist(dimnames(ccv.modeling.data$speciesData.evaluation)[3])))
   
   
-  #Looping through all the files
-  for(th in thresholds){
-    for(r in 1:dim(ccv.modeling.data$DataSplitTable)[2]){
-      
-      
-      #Loading the files
-      load(paste(ccv.modeling.data$modeling.id,"/Thresholding/",th,"/",th,"_community.metrics.cali_",r,".RData", sep=""))
-      load(paste(ccv.modeling.data$modeling.id,"/Thresholding/",th,"/",th,"_community.metrics.eval_",r,".RData", sep=""))
-      load(paste(ccv.modeling.data$modeling.id,"/Thresholding/",th,"/",th,"_community.metrics.cali_",r,".RData", sep=""))
-      load(paste(ccv.modeling.data$modeling.id,"/Thresholding/",th,"/PA.",th,".cali_",r,".RData", sep=""))
-      load(paste(ccv.modeling.data$modeling.id,"/Thresholding/",th,"/PA.",th,".eval_",r,".RData", sep=""))
-      
-      #Parsing the results
-      ccv.metrics.allsites.cali[which(ccv.modeling.data$DataSplitTable[,r]),th,,r] <- eval(parse(text="community.metrics.cali.selected"))[1:length(which(ccv.modeling.data$DataSplitTable[,r])),]
-      
-      ccv.metrics.allsites.eval[which(!ccv.modeling.data$DataSplitTable[,r]),th,,r] <- eval(parse(text="community.metrics.eval.selected"))[1:length(which(!ccv.modeling.data$DataSplitTable[,r])),]
-      
-      ccv.PA.allSites[,which(ccv.modeling.data$DataSplitTable[,r]),th,r] <- eval(parse(text=paste("PA.",th,".cali", sep="")))[1:length(which(ccv.modeling.data$DataSplitTable[,r]))]
-      ccv.PA.allSites[,which(!ccv.modeling.data$DataSplitTable[,r]),th,r] <- eval(parse(text=paste("PA.",th,".eval", sep="")))[1:length(which(!ccv.modeling.data$DataSplitTable[,r]))]
+  # Assemble one run at a time; parallel workers return the same local results.
+  for(r in seq_len(ncol(ccv.modeling.data$DataSplitTable))){
+    result <- if(is.null(run.results)) community.thresholding(r, ccv.modeling.data,
+      thresholds, community.metrics, fix.threshold, MCE, MEM) else run.results[[r]]
+    for(th in thresholds){
+      value <- result[[th]]
+      calibration <- which(ccv.modeling.data$DataSplitTable[,r])
+      evaluation <- which(!ccv.modeling.data$DataSplitTable[,r])
+      ccv.metrics.allsites.cali[calibration,th,,r] <- value$metrics.cali[seq_along(calibration),]
+      ccv.metrics.allsites.eval[evaluation,th,,r] <- value$metrics.eval[seq_along(evaluation),]
+      # Excluded species retain their NA rows; compact predictions retain their order.
+      ccv.PA.allSites[colnames(value$PA.cali),calibration,th,r] <- t(value$PA.cali[seq_along(calibration),,drop=FALSE])
+      ccv.PA.allSites[colnames(value$PA.eval),evaluation,th,r] <- t(value$PA.eval[seq_along(evaluation),,drop=FALSE])
     }
+    if(!is.null(run.results)) run.results[r] <- list(NULL)
   }
   #Save and return
   ccv.evaluationMetrics.bin <- list(DataSplitTable = ccv.modeling.data$DataSplitTable,
                                     CommunityEvaluationMetrics.CalibrationSites = ccv.metrics.allsites.cali,
                                     CommunityEvaluationMetrics.EvaluationSites = ccv.metrics.allsites.eval,
                                     PA.allSites = ccv.PA.allSites)
-  save(ccv.evaluationMetrics.bin, file=paste(ccv.modeling.data$modeling.id,".ccv.evaluationMetrics.bin.RData", sep=""))
   
   return(ccv.evaluationMetrics.bin)
 }
@@ -1559,9 +1618,9 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
 # Scherrer, D., D'Amen, M., Mateo, M.R.G., Fernandes, R.F. & Guisan , A. (2018) 
 #   How to best threshold and validate stacked species assemblages? Community optimisation might hold the answer. 
 #   Methods in Ecology and Evolution, 9(10): 2155-2166.
-# Scherrer, D., Mod, H.K., Guisan, A. (2019)
+# Scherrer, D., Mod, H. K. & Guisan, A. (2020)
 #   How to evaluate community predictions without thresholding?
-#   Methods in Ecology and Evolution, in press
+#   Methods in Ecology and Evolution, 11(1), 51-63. DOI: 10.1111/2041-210X.13312.
 
 
 #SEE ALSO
@@ -1573,10 +1632,7 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
                                                  cpus = 4){
   
   
-  #Loading the packages needed (they should all be installed by ecospat library)
-  #require(PresenceAbsence)
-  #require(poibin)
-  #require(snowfall)
+  # Probability calculations use poibin; snowfall is optional for parallel evaluation.
   
   #Checking all the input data
   stopifnot(names(ccv.modeling.data)==c("modeling.id",
@@ -1591,6 +1647,7 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
                                         "singleSpecies.evaluationSites.ensemblePredictions",
                                         "allSites.averagePredictions.cali",
                                         "allSites.averagePredictions.eval"))
+  .ecospat.ccv.check.observations(ccv.modeling.data)
   
   stopifnot(community.metrics %in% c("SR.deviation","community.AUC","Max.Sorensen","Max.Jaccard","probabilistic.Sorensen","probabilistic.Jaccard"))
   
@@ -1603,13 +1660,15 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   #For the SR.probability
   SR.prob <- function(data){
     Sj <- as.numeric(data[1])
-    pjk <- as.numeric(data[-1][!is.na(data[-1])])
+    if(any(!is.finite(data))) return(NA_real_)
+    pjk <- as.numeric(data[-1])
     return(poibin::dpoibin(kk=Sj, pp=pjk))
   }
   
   #For SR mean and sd
   SR.mean.sd <- function(data){
-    data <- data[!is.na(data)]
+    if(any(!is.finite(data))) return(c(SR.mean=NA_real_, SR.dev=NA_real_,
+                                      SR.sd=NA_real_, SR.prob=NA_real_))
     SR.mean <- sum(data[-1])
     SR.dev <- SR.mean - data[[1]]
     SR.sd <- sqrt(sum((1-data[-1])*data[-1]))
@@ -1625,30 +1684,21 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   
   #Community AUC
   Community.AUC <- function(data){
-    obs.data <- as.numeric(data[1:(length(data)/2)])
-    pred.data <- as.numeric(data[((length(data)/2)+1):length(data)])
-    obs.data <- obs.data[!is.na(pred.data)]
-    pred.data <- pred.data[!is.na(pred.data)]
-    if(sum(is.na(obs.data))==length(obs.data) & sum(is.na(pred.data)==length(pred.data))){
-      return(NA)
-    }else{
-      if(sum(obs.data)==0 | sum(obs.data)==length(obs.data)){
-        return(1)
-      }else{
-        auc.return <- unlist(PresenceAbsence::auc(DATA=data.frame(id=1:length(obs.data),
-                                                 obs=obs.data,
-                                                 pred=pred.data), na.rm = TRUE))[1]
-        return(auc.return)
-      }
-    }
+    if(!length(data) || any(!is.finite(data))) return(NA_real_)
+    obs.data <- as.numeric(data[seq_len(length(data)/2)])
+    pred.data <- as.numeric(data[length(data)/2 + seq_len(length(data)/2)])
+    n1 <- sum(obs.data == 1); n0 <- sum(obs.data == 0)
+    if(!all(obs.data %in% 0:1) || n1 == 0 || n0 == 0) return(NA_real_)
+    # Directed rank AUC, with average ranks for tied predictions.
+    (sum(rank(pred.data, ties.method = "average")[obs.data == 1]) -
+       n1 * (n1 + 1) / 2) / (n1 * n0)
   }
-  
+
   #For the community.probability
   composition.prob <- function(data){
+    if(!length(data) || any(!is.finite(data))) return(NA_real_)
     obs.data <- data[1:(length(data)/2)]
     pred.data <- data[((length(data)/2)+1):length(data)]
-    obs.data <- obs.data[!is.na(pred.data)]
-    pred.data <- pred.data[!is.na(pred.data)]
     if(sum(obs.data==1)>0 & sum(obs.data==0)>0){
       prob.list <- c(pred.data[which(obs.data==1)],1-pred.data[which(obs.data==0)])
     }
@@ -1663,6 +1713,7 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   
   #For the Max.Sorensen
   MaxSorensen <- function(data){
+    if(!length(data) || any(!is.finite(data))) return(NA_real_)
     obs.data <- as.numeric(data[1:(length(data)/2)])
     pred.data <- as.numeric(data[((length(data)/2)+1):length(data)])
     temp.Sorensen <- rep(NA,101)
@@ -1687,6 +1738,7 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   
   #For the Max.Jaccard
   MaxJaccard <- function(data){
+    if(!length(data) || any(!is.finite(data))) return(NA_real_)
     obs.data <- as.numeric(data[1:(length(data)/2)])
     pred.data <- as.numeric(data[((length(data)/2)+1):length(data)])
     temp.Jaccard <- rep(NA,101)
@@ -1711,19 +1763,25 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   
   #For probabilistic Sorensen
   probabilisticSorensen <- function(data){
+    if(!length(data) || any(!is.finite(data))) return(NA_real_)
     temp.df <- data.frame(obs=as.numeric(data[1:(length(data)/2)]),pred=as.numeric(data[((length(data)/2)+1):length(data)]))
     temp.df <- temp.df[order(-temp.df$pred),]
+    if(!any(temp.df$obs == 1)) return(NA_real_)
     AnB <- 2* sum(temp.df$pred[temp.df$obs==1])
-    AuB <- sum(temp.df$pred[temp.df$pred>=min(temp.df$pred[temp.df$obs==1])]) + 2* sum(temp.df$pred[temp.df$obs==1])
+    AuB <- sum(temp.df$pred[temp.df$obs==0 & temp.df$pred>=min(temp.df$pred[temp.df$obs==1])]) + 2* sum(temp.df$pred[temp.df$obs==1])
+    if(!is.finite(AuB) || AuB == 0) return(NA_real_)
     return(AnB/AuB)
   }
   
   #For probabilistic Jaccard
   probabilisticJaccard <- function(data){
+    if(!length(data) || any(!is.finite(data))) return(NA_real_)
     temp.df <- data.frame(obs=as.numeric(data[1:(length(data)/2)]),pred=as.numeric(data[((length(data)/2)+1):length(data)]))
     temp.df <- temp.df[order(-temp.df$pred),]
+    if(!any(temp.df$obs == 1)) return(NA_real_)
     AnB <- sum(temp.df$pred[temp.df$obs==1])
     AuB <- sum(temp.df$pred[temp.df$pred>=min(temp.df$pred[temp.df$obs==1])])
+    if(!is.finite(AuB) || AuB == 0) return(NA_real_)
     return(AnB/AuB)
   }
   
@@ -1733,12 +1791,12 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   prob.community.metics <- function(obs, pred, metrics){
     
     #Some basic arrangements
-    obs <- obs[,order(colnames(obs))]
-    pred <- pred[,order(colnames(pred))]
+    obs <- obs[,order(colnames(obs)),drop=FALSE]
+    pred <- pred[,order(colnames(pred)),drop=FALSE]
     
     #Test the input data
-    try(if(!identical(dim(obs),dim(pred))){stop("Dimensions of obs and pred differ")})
-    try(if(!identical(colnames(obs), colnames(pred))){stop("Columnames of obs and pred differ, make sure the species are matching")})
+    if(!identical(dim(obs),dim(pred))) stop("Dimensions of obs and pred differ")
+    if(!identical(colnames(obs), colnames(pred))) stop("Columnames of obs and pred differ, make sure the species are matching")
     
     #Making the Null models###############################################################
     #Null model 1. Only the species pool and number of sites is known
@@ -1810,6 +1868,10 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
       }
     }
     
+    # Zero-denominator comparisons are undefined, not infinite improvements.
+    if(exists("SR.results", inherits=FALSE)) SR.results[!is.finite(as.matrix(SR.results))] <- NA_real_
+    if(exists("composition.results", inherits=FALSE)) composition.results[!is.finite(as.matrix(composition.results))] <- NA_real_
+
     #Returning the results
     if("SR.deviation" %in% metrics & length(intersect(metrics,c("community.AUC","Max.Sorensen","Max.Jaccard","probabilistic.Sorensen","probabilistic.Jaccard")))==0){
       return(SR.results)
@@ -1857,7 +1919,7 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   #Making the computations
   if(parallel& requireNamespace("snowfall",quietly = TRUE)){
     snowfall::sfInit(parallel=TRUE, cpus=cpus)
-    snowfall::sfExport("SR.mean.sd", "SR.prob","prob.community.metics", "composition.prob","Community.AUC", "MaxJaccard", "MaxSorensen", "probabilisticJaccard", "probabilisticSorensen")
+    snowfall::sfExport(".ecospat.ccv.site.species", "SR.mean.sd", "SR.prob","prob.community.metics", "composition.prob","Community.AUC", "MaxJaccard", "MaxSorensen", "probabilisticJaccard", "probabilisticSorensen")
     snowfall::sfExport("ccv.modeling.data", "community.metrics")
     snowfall::sfLibrary("poibin", character.only=TRUE )
     snowfall::sfLibrary("PresenceAbsence", character.only=TRUE )
@@ -1865,8 +1927,8 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
     #Calibration data
     temp <- snowfall::sfLapply(1:dim(ccv.modeling.data$speciesData.calibration)[3], 
                                function(x){
-                                 obs.temp <- t(ccv.modeling.data$speciesData.calibration[,,x])[rowSums(is.na(t(ccv.modeling.data$speciesData.calibration[,,x])))!=ncol(t(ccv.modeling.data$speciesData.calibration[,,x])),]
-                                 pred.temp <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,x])[rowSums(is.na(t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,x])))!=ncol(t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,x])),]/1000
+                                 obs.temp <- .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, x)[seq_len(sum(ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]
+                                 pred.temp <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, x)[seq_len(sum(ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]/1000
                                  stopifnot(dim(obs.temp)==dim(pred.temp))
                                  prob.community.metics(obs=obs.temp, 
                                                        pred=pred.temp, 
@@ -1880,8 +1942,8 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
     #Evaluation data
     temp <- snowfall::sfLapply(1:dim(ccv.modeling.data$speciesData.evaluation)[3], 
                                function(x){
-                                 obs.temp <- t(ccv.modeling.data$speciesData.evaluation[,,x])[rowSums(is.na(t(ccv.modeling.data$speciesData.evaluation[,,x])))!=ncol(t(ccv.modeling.data$speciesData.evaluation[,,x])),]
-                                 pred.temp <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,x])[rowSums(is.na(t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,x])))!=ncol(t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,x])),]/1000
+                                 obs.temp <- .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, x)[seq_len(sum(!ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]
+                                 pred.temp <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, x)[seq_len(sum(!ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]/1000
                                  stopifnot(dim(obs.temp)==dim(pred.temp))
                                  prob.community.metics(obs=obs.temp, 
                                                        pred=pred.temp, 
@@ -1897,8 +1959,8 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
     #Calibration data
     temp <- lapply(1:dim(ccv.modeling.data$speciesData.calibration)[3], 
                    function(x){
-                     obs.temp <- t(ccv.modeling.data$speciesData.calibration[,,x])[rowSums(is.na(t(ccv.modeling.data$speciesData.calibration[,,x])))!=ncol(t(ccv.modeling.data$speciesData.calibration[,,x])),]
-                     pred.temp <- t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,x])[rowSums(is.na(t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,x])))!=ncol(t(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions[,,x])),]/1000
+                     obs.temp <- .ecospat.ccv.site.species(ccv.modeling.data$speciesData.calibration, x)[seq_len(sum(ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]
+                     pred.temp <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.calibrationSites.ensemblePredictions, x)[seq_len(sum(ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]/1000
                      stopifnot(dim(obs.temp)==dim(pred.temp))
                      prob.community.metics(obs=obs.temp, 
                                            pred=pred.temp, 
@@ -1912,8 +1974,8 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
     #Evaluation data
     temp <- lapply(1:dim(ccv.modeling.data$speciesData.evaluation)[3], 
                    function(x){
-                     obs.temp <- t(ccv.modeling.data$speciesData.evaluation[,,x])[rowSums(is.na(t(ccv.modeling.data$speciesData.evaluation[,,x])))!=ncol(t(ccv.modeling.data$speciesData.evaluation[,,x])),]
-                     pred.temp <- t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,x])[rowSums(is.na(t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,x])))!=ncol(t(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions[,,x])),]/1000
+                     obs.temp <- .ecospat.ccv.site.species(ccv.modeling.data$speciesData.evaluation, x)[seq_len(sum(!ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]
+                     pred.temp <- .ecospat.ccv.site.species(ccv.modeling.data$singleSpecies.evaluationSites.ensemblePredictions, x)[seq_len(sum(!ccv.modeling.data$DataSplitTable[,x])),,drop=FALSE]/1000
                      stopifnot(dim(obs.temp)==dim(pred.temp))
                      prob.community.metics(obs=obs.temp, 
                                            pred=pred.temp, 
@@ -1942,7 +2004,6 @@ ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data,
   ccv.evaluationMetrics.prob <- list(DataSplitTable = ccv.modeling.data$DataSplitTable,
                                      CommunityEvaluationMetrics.CalibrationSites=CommunityEvaluationMetrics.CalibrationSites,
                                      CommunityEvaluationMetrics.EvaluationSites=CommunityEvaluationMetrics.EvaluationSites)
-  save(ccv.evaluationMetrics.prob, file=paste(ccv.modeling.data$modeling.id,".ccv.evaluationMetrics.prob.RData", sep=""))
   
   return(ccv.evaluationMetrics.prob)
 }

@@ -1,14 +1,13 @@
 \name{ecospat.ESM.Projection}
 \alias{ecospat.ESM.Projection}
 
-\title{
-Ensemble of Small Models: Projects Simple Bivariate Models Into New Space Or Time
-}
+\title{Project Bivariate Models onto New Environments}
 \description{
-This function projects simple bivariate models on new.env
+Projects fitted bivariate models onto new environmental observations or
+rasters for ensembles of small models (ESMs).
 }
 \usage{
-    ecospat.ESM.Projection(ESM.modeling.output, 
+    ecospat.ESM.Projection(ESM.modeling.output,
                            new.env,
                            name.env = NULL,
                            models = NULL,
@@ -16,40 +15,100 @@ This function projects simple bivariate models on new.env
                            cleanup = FALSE)
 }
 \arguments{
-    \item{ESM.modeling.output}{
-    \code{list} object returned by \code{\link{ecospat.ESM.Modeling}}
-    }
-    \item{new.env}{
-A set of explanatory variables onto which models will be projected. It could be a \code{data.frame}, a \code{matrix}, or a \code{SpatRaster} object. Make sure the column names (\code{data.frame} or \code{matrix}) or layer Names (\code{SpatRaster}) perfectly match with the names of variables used to build the models in the previous steps.
-    }
-    \item{name.env}{
-A name for the new.env object. If not specified (default) the name of the new.env object will be used. It is necessary to specify a unique name when projecting various new.env objects in a loop. 
-    }
-    \item{models}{
-vector of models names choosen among 'GLM', 'GBM', 'GAM', 'CTA', 'ANN', 'SRE', 'FDA', 'MARS', 'RF','MAXENT', "MAXNET" (same as in \code{biomod2})
-
-#a character vector (either 'all' or a sub-selection of model names) that defines the models kept for building the ensemble models (might be useful for removing some non-preferred models)
-    }
-    \item{parallel}{
-Logical. If TRUE, the parallel computing is enabled}
-    \item{cleanup}{
-\bold{No more available}. Please use terra::TmpFiles instead }
+    \item{ESM.modeling.output}{A fitted-model list returned by \code{\link{ecospat.ESM.Modeling}}.}
+    \item{new.env}{Projection predictors as a numeric \code{data.frame},
+\code{matrix} or \code{SpatRaster}. Column or layer names must include
+all predictors in the fitted pairs. Required raster layer names must
+be unique. Predictor order need not match the fitting data.
+Missing values are allowed; required tabular predictors must not
+contain infinite values.}
+    \item{name.env}{Environment identifier, for example \code{"current"} or
+\code{"future"}. \code{NULL} uses \code{"projection"}. If exporting
+multiple projections to the same directory, use distinct names.}
+    \item{models}{One or more distinct fitted algorithms from \code{GLM}, \code{GAM}, \code{RF} and \code{GBM}. \code{NULL} selects all fitted algorithms.}
+    \item{parallel}{Logical; must be \code{FALSE}. Projection is sequential.}
+    \item{cleanup}{Retained for compatibility; must be \code{FALSE}.}
 }
 \details{
-The basic idea of ensemble of small models (ESMs) is to model a species distribution based on small, simple models, for example all possible bivariate models (i.e. models that contain only two predictors at a time out of a larger set of predictors), and then combine all possible bivariate models into an ensemble (Lomba et al. 2010; Breiner et al. 2015).
+Projection uses only the models fitted to all observations (\code{Full})
+by \code{\link{ecospat.ESM.Modeling}}, not the models fitted to calibration
+subsets. It predicts each available bivariate member of the requested
+algorithms, without weighting or combining the predictions. Use
+\code{\link{ecospat.ESM.EnsembleProjection}} afterwards with the matching
+ensemble weights.
 
-The ESM set of functions could be used to build ESMs using simple bivariate models which are averaged using weights based on model performances (e.g. AUC) accoring to Breiner et al (2015). They provide full functionality of the approach described in Breiner et al. (2015).
+The required predictors must have the same meaning and units as in the
+fitting data. Each member selects its two predictors by name.
+Missing values in either predictor give missing member predictions,
+independently of the values in unrelated predictors.
 
-The name of \code{new.env} must be a regular expression (see ?regex)
+Member predictions are probabilities multiplied by 1,000 and rounded.
+GLM and GAM use fitted response probabilities, including null-deviance
+fits; RF and GBM use the fitting-specific prediction settings described
+in \code{\link{ecospat.ESM.Modeling}}. Raster prediction uses terra's block
+processing and preserves extent, resolution, coordinate reference system
+and cell order.
+
+At least one member must be projectable. Unavailable Full models and
+projection failures are recorded in the \code{native.projection}
+attribute. A member must return one finite probability between 0 and 1
+for each row or raster cell with both required predictors available.
+Each selected positive-weight member must be recoverable when constructing
+the final ensemble; failure of an excluded member need not prevent
+ensemble projection.
 }
 \value{
-Returns the projections for all selected models (same as in \code{biomod2})
-See \code{\link[biomod2]{BIOMOD.projection.out-class}} for details.
-
+A list for use with \code{\link{ecospat.ESM.EnsembleProjection}}, containing:
+\item{member.predictions}{Named list of member predictions on the rounded
+0--1000 scale, indexed by algorithm and original pair identity (e.g.,
+\code{GLM.ESM.BIOMOD.1}). Elements are named numeric vectors for tabular
+inputs or single-layer \code{SpatRaster} objects for raster inputs.
+Ensemble projection uses these values directly.}
+\item{pred.biva}{Paths to the bivariate predictions: GeoTIFF files for raster
+inputs, or RData files containing named \code{map} vectors for tabular inputs.
+Empty when no export directory is requested.}
+\item{proj.name, name.env}{The projection identifier and environment name.}
+\item{modeling.id, models, which.biva}{The modeling identifier, projected
+algorithms and selected predictor-pair indices.}
+\item{NbRunEval}{The number of evaluation runs in the modeling result.}
+\item{new.env.raster}{Whether the projection uses raster predictors.}
+\item{wd}{The export directory, or \code{NULL} when no exports are requested.}
+The \code{native.projection} attribute records observation identities
+or raster geometry, unavailable members, and rows with missing required
+predictors in tabular projections.
 }
-\author{ Frank Breiner \email{frank.breiner@wsl.ch} 
+\section{Files and side effects}{
+By default, no persistent files are created. Raster predictions may use
+temporary backing files managed by terra.
 
-with contributions of Olivier Broennimann and Flavien Collart \email{olivier.broennimann@unil.ch}
+If \code{outdir} was supplied to \code{ecospat.ESM.Modeling}, member
+predictions are also saved as GeoTIFFs (rasters) or RData files containing
+named \code{map} vectors (tabular predictions); paths are returned in
+\code{pred.biva}. Raster projection metadata is saved in
+\code{ESM_Projections.<name>.<id>.out}, an RData-format archive
+containing file references rather than the returned raster objects.
+Tabular metadata is returned only. Existing files of the same name are
+overwritten. These exports are optional, not required for the default
+projection workflow.
+
+Use \code{saveRDS} to retain returned tabular predictions across sessions,
+or \code{terra::writeRaster} to save durable raster outputs.
+}
+\section{Example workflow}{
+After running the example in \code{\link{ecospat.ESM.Modeling}}, project the
+Full models at the observation sites:
+\preformatted{
+members <- ecospat.ESM.Projection(modeling, species_data$predictors)
+head(members$member.predictions[[1]] / 1000)
+}
+For a spatial projection, supply a \code{SpatRaster} with the required named
+predictor layers instead of the predictor table. Combine either type of
+projection using \code{\link{ecospat.ESM.EnsembleProjection}}.
+}
+\author{
+Frank Breiner \email{frank.breiner@wsl.ch},
+with contributions from Olivier Broennimann \email{olivier.broennimann@unil.ch},
+Flavien Collart and Antoine Adde \email{antoine.adde@unil.ch}.
 }
 \references{
 
@@ -61,5 +120,7 @@ Breiner F.T., Nobis M.P., Bergamini A., Guisan A. 2018. Optimizing ensembles of 
 }
 
 \seealso{
- \code{\link[ecospat]{ecospat.ESM.Modeling}}
+\code{\link{ecospat.ESM.Modeling}},
+\code{\link{ecospat.ESM.EnsembleModeling}},
+\code{\link{ecospat.ESM.EnsembleProjection}}
 }

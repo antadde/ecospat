@@ -19,16 +19,19 @@ average=FALSE, verbose=FALSE)}
   \item{verbose}{Boolean indicating whether to print progress output during calculation. Default is FALSE.}
 }
 
-\details{Given a phylogenetic tree and a presence/absence matrix this script calculates phylogenetic diversity of a group of species across a given set of grid cells or locations. The library "ape" is required to read the tree in R. Command is "read.tree" or "read.nexus".
+\details{Given a phylogenetic tree and a presence/absence matrix this function calculates phylogenetic diversity of a group of species across a given set of grid cells or locations. The library "ape" is required to read the tree in R. Command is "read.tree" or "read.nexus".
 Options of type:
-"P" is a normalized mearure of "Q".
-"clade" is "PDnode" when root= FALSE, and is "PDroot" ehn root =TRUE.
+"P" is a normalized measure of "Q".
+"clade" is "PDnode" when root= FALSE, and is "PDroot" when root = TRUE.
 "species" is "AvPD".
 }
 
 \value{This function returns a list of phylogenetic diversity values for each of the grid cells in the presence/absence matrix}
 
-\author{Nicolas Salamin \email{nicolas.salamin@unil.ch} and Dorothea Pio \email{Dorothea.Pio@fauna-flora.org}}
+\author{
+Nicolas Salamin \email{nicolas.salamin@unil.ch} and Dorothea Pio \email{Dorothea.Pio@fauna-flora.org},
+with contributions from Antoine Adde \email{antoine.adde@unil.ch}.
+}
 
 \references{
 {Schweiger, O., S. Klotz, W. Durka and I. Kuhn. 2008. A comparative test of phylogenetic diversity indices. \emph{Oecologia}, \bold{157}, 485-495.}
@@ -39,14 +42,14 @@ Options of type:
 }
 
 \examples{
+if (requireNamespace("ape", quietly = TRUE)) {
+  fpath <- system.file("extdata", "ecospat.testTree.tre", package="ecospat")
+  tree <-ape::read.tree(fpath)
+  data <- ecospat.testData[9:52]
 
-fpath <- system.file("extdata", "ecospat.testTree.tre", package="ecospat")
-library(ape)
-tree <-ape::read.tree(fpath)
-data <- ecospat.testData[9:52] 
+  pd <- ecospat.calculate.pd(tree, data, method = "spanning", type = "species", root = FALSE,
+  average = FALSE, verbose = TRUE )
 
-pd <- ecospat.calculate.pd(tree, data, method = "spanning", type = "species", root = FALSE, 
-average = FALSE, verbose = TRUE )
-
-plot(pd)
+  plot(pd)
+}
 }

@@ -304,3 +304,82 @@ ecospat_4.1.4 (17.06.2026)
 FIXES
 * compatibility fixes for biomod2 4.3-4-6 to ESM functions
 * CCV functions were removed from the package
+
+ecospat_4.1.4.9000
+===========
+
+NEW FEATURES
+
+* Restored community cross-validation (CCV), including full-predictor SDMs,
+  ensembles of small models (ESMs) and hybrid workflows that select the
+  modeling approach according to species-level calibration data availability.
+* ESM.EnsembleModeling now returns pooled evaluations by default, alongside
+  per-run evaluations. Pooling averages held-out predictions per observation
+  without refitting and does not determine ensemble weights. It can have
+  incomplete coverage and is not independent external validation of the
+  selection and weighting procedure. CCV retains per-run evaluation.
+
+CHANGES
+
+* ESM and CCV now use native GLM, GAM, RF and GBM fitting with fixed settings.
+  Native fitting and projection are sequential; other algorithms, tuning
+  and custom fitting options are not supported. The default CCV ESM
+  algorithm is GLM.
+* biomod2 is optional for historical comparisons and is no longer required
+  for installation or native workflows. gtools is no longer required.
+  RF requires randomForest; GBM requires gbm >= 2.3.0 for weighted internal
+  cross-validation.
+* ESM.Modeling now accepts a list containing response, predictors and
+  species, rather than a biomod2 S4 object. Original predictor-pair and
+  .ESM.BIOMOD. member identifiers are retained.
+* ESM workflows return results in memory by default (outdir = NULL), without
+  creating a workspace or automatic archives. An explicit outdir retains
+  historical exports. Ensemble projection uses returned member predictions
+  directly, and response curves no longer write temporary member files.
+  Older path-only projection archives still require their referenced files.
+  Raster processing may use temporary files managed by terra.
+* CCV modeling and both community evaluators now return results without
+  automatically creating files or directories or changing the working
+  directory. This removes intermediate threshold files and final archives.
+  modeling.id remains an identifier and output.files is character(0).
+* Use saveRDS and readRDS to save and restore modeling and evaluation
+  results explicitly, and terra::writeRaster for durable raster outputs.
+
+FIXES AND SCIENTIFIC CORRECTIONS
+
+* Native ESM retains usable models and records individual fitting or
+  prediction failures. Ensemble selection excludes unavailable Full models;
+  final projection requires all selected positive-weight members.
+* ESM algorithm-level, mixed-ensemble and Full-model evaluations now use
+  direction-preserving AUC and signed SomersD, rather than reflecting AUC
+  scores below 0.5. Corrected scores can affect ensemble selection, weights,
+  predictions and variable contributions.
+* Multialgorithm CCV SDMs now normalize rounded weights over available
+  predictions, keeping ensemble predictions within the valid probability
+  range. Changes can affect predictions, evaluation scores and permutation importance.
+  Unavailable predictions are distinguished from predicted absences.
+* Probabilistic community Sorensen similarity now uses 2A/(2A+F), where
+  A sums predictions for observed presences and F sums predictions for
+  observed absences at or above the lowest predicted value among observed
+  presences. Community AUC now preserves direction, including scores
+  below 0.5.
+* Fixed CCV ESM variable contributions: genuinely threshold-excluded members
+  contribute zero weight, whereas unavailable weights remain unknown.
+  Undefined min-max normalization returns NA rather than NaN.
+* GLM and GAM projections and response curves use fitted response
+  probabilities, including null-deviance fits, rather than the previous
+  degenerate-fit class fallback. Pair-specific missing-predictor masks may
+  differ from earlier engine-specific masks.
+
+SCIENTIFIC COMPATIBILITY
+
+* Native GAM smoothing, corrected weighted GBM cross-validation and
+  algorithm-specific random-number consumption can produce differences from
+  historical biomod2 results. In particular, stochastic RF and GBM results
+  may differ even with the same initial seed.
+
+DOCUMENTATION
+
+* Revised all twelve ESM and CCV help pages, with updated examples and
+  clearer descriptions of model fitting, evaluation, weights, contributions,
+  thresholds, return values and optional file exports.

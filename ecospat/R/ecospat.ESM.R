@@ -1,12 +1,7 @@
 #####################################################################################
-# Commented functions for calculating  "Ensemble of Small Models" (ESM) in R using
-# the Biomod2 package
-#
-#
-# These functions could be used to build ESMs using simple bivariate models which
-# are averaged weighted by an evaluation score (e.g. AUC) accoring to
-# Breiner et al (2015). They provide full functionality of the approach desribed in
-# Breiner et al.
+# Fit bivariate GLM, GAM, RF or GBM models and combine them into
+# ensembles of small models using evaluation-based weights
+# (Lomba et al., 2010; Breiner et al., 2015).
 #
 # a) ecospat.ESM.Modeling:
 #    This function calibrates simple bivariate models as
@@ -18,7 +13,6 @@
 #    to Ensemble Small Models as in Lomba et al. 2010 and Breiner et al. 2015.
 # d) ecospat.ESM.EnsembleProjection:
 #    Projecting calibrated ESMs into new space or time.
-# e) ecospat.ESM.MergeModels:
 #    Enables to merge different ecospat.ESM.Modeling outputs which were produced
 #    e.g. on different computers or on a cluster
 #
@@ -47,40 +41,9 @@
 #Description
 # Calibrates simple bivariate models as in Lomba et al. 2010 and Breiner et al. 2015.
 
-## FUNCTION'S ARGUMENTS
-## data:                BIOMOD.formated.data object returned by BIOMOD_FormatingData
-## NbRunEval:           number of dataset splitting replicates for the model evaluation (same as in Biomod)
-## DataSplit:           percentage of dataset observations retained for the model training (same as in Biomod)
-## DataSplitTable:      a matrix, data.frame or a 3D array filled with TRUE/FALSE to specify which part of data must be used for models calibration (TRUE) and for models validation (FALSE). Each column corresponds to a 'RUN'. If filled, arguments NbRunEval, DataSplit and #do.full.models will be ignored.
-## Prevalence:          either NULL or a 0-1 numeric used to build 'weighted response weights'. In contrast to Biomod the default is 0.5 (weighting presences equally to the absences). If NULL each observation (presence or absence) has the same weight (independent of the number of presences and absences).
-## models:              vector of models names choosen among 'GLM', 'GBM', 'GAM', 'CTA', 'ANN', 'SRE', 'FDA', 'MARS', 'RF','MAXENT', "MAXNET" (same as in Biomod)
-## modeling.id:	        character, the ID (=name) of modeling procedure. A random number by default.
-## models.options:      BIOMOD.models.options object returned by bm_ModelingOptions (same as in biomod2). If none is provided standard ESM tuning parameterswill be used.
-## tune:                logical. if true model tuning will be used to estimate optimal parameters for the models (Default: False).
-## which.biva:          integer. which bivariate combinations should be used for modeling? Default: all
-## weighting.score:     evaluation score used to weight single models to build ensembles: 'AUC', 'SomersD' (2xAUC-1), 'Kappa', 'TSS' or 'Boyce'
-## ESM_Projection:      logical. set to FALSE, if no projections should be calculated. Only Evaluation scores based on test and train data will be returned. (Default: TRUE)
-## new.env:             A set of explanatory variables onto which models will be projected . It could be a data.frame, a matrix, or a SpatRaster object. Make sure the column names (data.frame or matrix) or layer Names (SpatRaster) perfectly match with the names of variables used to build the models in the previous steps.
-## parallel:            logical. If TRUE, the parallel computing is enabled (highly recommended)
-## cleanup:             numeric. Not available. No cleanup is used by default.
-## Yweights:            response points weights. This argument will only affect models that allow case weights. 
-
-## Details:
-# which biva allows to split model runs, e.g. if which.biva is 1:3, only the three first bivariate variable combinations will be modeled. This allows to run different biva splits on different computers.
-# However, it is better not to use this option if all models should be run on a single computer.
-# See ecospat_ESM_MergeModels for merging the single biva for ecospat_ESM_EnsembleModeling function. Default: running all biva models. NOTE: Make shure to give each of your biva runs a unique modeling.id!
-
-## Values:
-# modeling.id:    "character", id of modeling procedure
-# models.:        location of models output
-# models:         models argument
-# pred.biva:      location of the bivariate models predictions
-# calib.lines:    "BIOMOD.stored.array", calibrations and evaluation lines selected for each run
-# NbRunEval:      Number of Evaluation run
-# new.env:        set of explanatory variables onto which models were projected
-# data:           'BIOMOD.formated.data' object
-# wd:             working directory
-# which.biva:     character. Which bivariate combinations should be modeled. If NULL (default) all possible combinations are considered.
+# See ?ecospat.ESM.Modeling for arguments and returned fields.
+# Input is a list containing response, predictors and species. Fitted models
+# and predictions retain predictor-pair and run identities, including Full.
 
 ## Authors:
 # Frank Breiner <frank.breiner@unil.ch>
@@ -93,7 +56,7 @@
 #  Overcoming limitations of modeling rare species by using ensembles of small models. Methods in Ecology and Evolution, 6: 1210-1218. doi: 10.1111/2041-210X.12403
 
 ##See Also
-#ecospat.ESM.EnsembleModeling; ecospat.ESM.MergeModels
+#ecospat.ESM.EnsembleModeling
 
 ecospat.ESM.Modeling <- function(
     data,
@@ -112,186 +75,245 @@ ecospat.ESM.Modeling <- function(
     Yweights = NULL,
     outdir = NULL
 ) {
-  
-  # ---- Setup safe working directory ----
-  iniwd <- getwd()
-  on.exit(setwd(iniwd), add = TRUE)
-  
-  if (is.null(outdir)) {
-    outdir <- file.path(tempdir(), "ecospat_ESM")
-  }
-  
-  dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
-  
-  main_dir <- file.path(outdir, paste0("ESM.BIOMOD.output_", data@sp.name))
-  dir.create(main_dir, recursive = TRUE, showWarnings = FALSE)
-  
-  setwd(main_dir)
-  
-  # ---- Checks ----
-  if (!weighting.score %in% c("AUC", "TSS", "Boyce", "Kappa", "SomersD")) {
-    stop("weighting score not supported!")
-  }
-  
-  if (data@has.data.eval) {
-    stop("Evaluation with independent data is not supported yet!")
-  }
-  
-  if ("PA.table" %in% slotNames(data)) {
-    if (ncol(data@PA.table) > 1) {
-      stop("Only one pseudo-absence dataset allowed")
+  if (!is.list(data) || isS4(data))
+    stop("ecospat.ESM.Modeling requires native list input with response, predictors and species; legacy S4/BIOMOD.formated.data inputs are no longer supported")
+  if (is.list(data) && !isS4(data)) {
+    if (!length(models) || anyNA(models) || anyDuplicated(models) ||
+        !all(models %in% c("GLM", "GAM", "RF", "GBM")) || tune || parallel || !is.null(models.options) || cleanup) {
+      stop("Native ESM currently supports only untuned, sequential GLM, GAM, RF and GBM fitting")
     }
-    if (sum(data@PA.table[,1]) != length(data@data.species)) {
-      stop("Mismatch between PA.table and resp.var")
+    if ("RF" %in% models && !requireNamespace("randomForest", quietly = TRUE)) {
+      stop("Native RF requires the randomForest package")
     }
-  }
-  
-  # ---- Metric mapping ----
-  models.eval.meth <- switch(weighting.score,
-                             AUC = "AUCroc",
-                             SomersD = "AUCroc",
-                             Kappa = "KAPPA",
-                             TSS = "TSS",
-                             Boyce = "BOYCE"
-  )
-  
-  if (is.null(NbRunEval) && is.null(DataSplitTable)) {
-    stop("Need NbRunEval or DataSplitTable")
-  }
-  if (is.null(DataSplit) && is.null(DataSplitTable)) {
-    stop("Need DataSplit or DataSplitTable")
-  }
-  
-  models <- sort(models)
-  
-  # ---- Bivariate combinations ----
-  combinations <- combn(colnames(data@data.env.var), 2)
-  
-  if (is.null(which.biva)) {
-    which.biva <- seq_len(ncol(combinations))
-  }
-  
-  # ---- Data split ----
-  if (is.null(DataSplitTable)) {
-    
-    calib.lines <- .CreatingDataSplitTable(
-      bm.format = data,
-      NbRunEval = NbRunEval,
-      DataSplit = DataSplit
-    )
-    
-  } else {
-    
-    calib.lines <- cbind(DataSplitTable, TRUE)
-    
-    if (is.null(colnames(calib.lines))) {
-      colnames(calib.lines) <- c(
-        paste0("_RUN", seq_len(ncol(calib.lines) - 1)),
-        "_allRun"
-      )
+    if (!weighting.score %in% c("AUC", "TSS", "Boyce", "Kappa", "SomersD")) {
+      stop("weighting score not supported")
     }
-  }
-  
-  if (is.null(NbRunEval)) {
-    NbRunEval <- ncol(calib.lines) - 1
-  }
-  
-  if ("PA.table" %in% slotNames(data)) {
-    colnames(calib.lines) <- paste0("_PA1", colnames(calib.lines))
-  } else {
-    colnames(calib.lines) <- paste0("_allData", colnames(calib.lines))
-  }
-  
-  # ---- MAXENT ----
-  if ("MAXENT" %in% models) {
-    maxent_path <- file.path(iniwd, "maxent.jar")
-    if (!file.exists(maxent_path)) {
-      stop("maxent.jar should be in working directory")
+    response <- data$response
+    predictors <- data$predictors
+    if (!is.numeric(response) || !is.null(dim(response)) || length(response) == 0L ||
+        anyNA(response) || !all(response %in% c(0, 1)) || length(unique(response)) != 2L) {
+      stop("Native ESM requires a complete binary response containing both classes")
     }
-    file.copy(maxent_path, file.path(main_dir, "maxent.jar"), overwrite = TRUE)
-  }
-  
-  mymodels <- vector("list", length(which_biva <- which.biva))
-  
-  # ---- Modeling loop ----
-  for (i in seq_along(which_biva)) {
-    k <- which_biva[i]
-    
-    mydata <- data
-    mydata@dir.name <- getwd()
-    mydata@data.env.var <- data@data.env.var[, combinations[, k], drop = FALSE]
-    mydata@sp.name <- paste("ESM.BIOMOD", k, sep = ".")
-    
-    mymodels[[i]] <- "failed"
-    
-    try(
-      mymodels[[i]] <- biomod2::BIOMOD_Modeling(
-        bm.format = mydata,
-        models = models,
-        CV.strategy = "user.defined",
-        CV.nb.rep = NbRunEval,
-        CV.user.table = calib.lines,
-        CV.do.full.models = TRUE,
-        OPT.strategy = "bigboss",
-        metric.eval = models.eval.meth,
-        prevalence = Prevalence,
-        var.import = 0,
-        modeling.id = modeling.id,
-        weights = Yweights
-      ),
-      silent = TRUE
-    )
-    
-    if (cleanup != FALSE) {
-      warning("cleanup is deprecated; use terra::tmpFiles()")
+    if (!is.data.frame(predictors) || nrow(predictors) != length(response) ||
+        ncol(predictors) < 2L || anyNA(names(predictors)) || anyDuplicated(names(predictors)) ||
+        any(!nzchar(names(predictors))) || "response" %in% names(predictors) ||
+        !all(vapply(predictors, is.numeric, logical(1))) ||
+        any(!is.finite(as.matrix(predictors)))) {
+      stop("Native ESM requires complete, finite numeric predictors with unique names, excluding 'response'")
     }
+    if (!is.character(data$species) || length(data$species) != 1L ||
+        is.na(data$species) || !nzchar(data$species)) {
+      stop("Native ESM requires a species name")
+    }
+    if (is.null(DataSplitTable)) {
+      if (!is.numeric(NbRunEval) || length(NbRunEval) != 1L || !is.finite(NbRunEval) ||
+          NbRunEval < 1 || NbRunEval != floor(NbRunEval)) {
+        stop("NbRunEval must be a positive integer when DataSplitTable is omitted")
+      }
+      if (!is.numeric(DataSplit) || length(DataSplit) != 1L || !is.finite(DataSplit) ||
+          DataSplit <= 0 || DataSplit >= 100) {
+        stop("DataSplit must be a percentage strictly between 0 and 100 when DataSplitTable is omitted")
+      }
+      pres <- which(response == 1)
+      abs <- which(response == 0)
+      sizes <- round(c(length(pres), length(abs)) * DataSplit / 100)
+      if (any(sizes < 1 | sizes >= c(length(pres), length(abs)))) {
+        stop("DataSplit must leave both response classes in calibration and validation after rounding")
+      }
+      calib.lines <- matrix(FALSE, nrow(predictors), NbRunEval,
+                            dimnames = list(rownames(predictors), paste0("RUN", seq_len(NbRunEval))))
+      for (run in seq_len(NbRunEval)) {
+        # Preserve the historical draw order and caller's RNG stream.
+        calib.lines[sample(pres, size = sizes[1]), run] <- TRUE
+        calib.lines[sample(abs, size = sizes[2]), run] <- TRUE
+      }
+    } else {
+      if (!(is.matrix(DataSplitTable) || is.data.frame(DataSplitTable))) {
+        stop("DataSplitTable must be a logical matrix or data frame")
+      }
+      calib.lines <- as.matrix(DataSplitTable)
+    }
+    if (!is.logical(calib.lines) || anyNA(calib.lines) ||
+        nrow(calib.lines) != length(response) || ncol(calib.lines) == 0L) {
+      stop("DataSplitTable must be logical, without missing values, with one row per observation")
+    }
+    observation.ids <- rownames(predictors)
+    partition.ids <- rownames(calib.lines)
+    if (is.null(observation.ids) || anyNA(observation.ids) ||
+        any(!nzchar(observation.ids)) || anyDuplicated(observation.ids) ||
+        (!is.null(partition.ids) && (anyNA(partition.ids) ||
+          any(!nzchar(partition.ids)) || anyDuplicated(partition.ids) ||
+          !setequal(partition.ids, observation.ids)))) {
+      stop("DataSplitTable observation identities must be unique, non-empty and match the predictor rows")
+    }
+    # Resolve membership once, before fitting; retain the same identities for pooling.
+    if (!is.null(partition.ids)) {
+      calib.lines <- calib.lines[match(observation.ids, partition.ids), , drop = FALSE]
+    }
+    rownames(calib.lines) <- observation.ids
+    if (is.null(colnames(calib.lines))) colnames(calib.lines) <- paste0("RUN", seq_len(ncol(calib.lines)))
+    if (anyNA(colnames(calib.lines)) || any(!nzchar(colnames(calib.lines))) ||
+        anyDuplicated(colnames(calib.lines)) || "Full" %in% colnames(calib.lines)) {
+      stop("Calibration run names must be unique, non-empty and different from 'Full'")
+    }
+    NbRunEval <- ncol(calib.lines)
+    calib.lines <- cbind(calib.lines, Full = TRUE)
+    combinations <- combn(names(predictors), 2)
+    if (is.null(which.biva)) which.biva <- seq_len(ncol(combinations))
+    if (!is.numeric(which.biva) || length(which.biva) == 0L || anyNA(which.biva) ||
+        any(!is.finite(which.biva)) || any(which.biva != floor(which.biva)) ||
+        any(which.biva < 1 | which.biva > ncol(combinations)) || anyDuplicated(which.biva)) {
+      stop("which.biva must contain distinct valid predictor-pair indices")
+    }
+    pairs <- combinations[, which.biva, drop = FALSE]
+    colnames(pairs) <- as.character(which.biva)
+
+    # Match biomod2's full-dataset prevalence weighting, including integer rounding.
+    weights <- Yweights
+    if (is.null(weights)) {
+      if (is.null(Prevalence)) Prevalence <- 0.5
+      if (length(Prevalence) != 1L || !is.finite(Prevalence) || Prevalence <= 0 || Prevalence >= 1) {
+        stop("Prevalence must be between zero and one")
+      }
+      n.pres <- sum(response == 1)
+      n.abs <- sum(response == 0)
+      weights <- rep(1, length(response))
+      if (n.abs > n.pres) {
+        weights[response == 1] <- Prevalence * n.abs / (n.pres * (1 - Prevalence))
+      } else {
+        weights[response == 0] <- n.pres * (1 - Prevalence) / (Prevalence * n.abs)
+      }
+      weights <- round(weights * 10)
+    }
+    if (!is.numeric(weights) || length(weights) != length(response) ||
+        any(!is.finite(weights)) || any(weights < 0)) {
+      stop("Yweights must provide one finite, nonnegative weight per observation")
+    }
+    if ("RF" %in% models && any(weights <= 0)) {
+      stop("Native RF requires strictly positive observation weights")
+    }
+    mymodels <- predictions <- list()
+    failures <- data.frame(algorithm = character(), pair.id = character(), run = character(),
+                           stage = character(), reason = character(), stringsAsFactors = FALSE)
+    successful.runs <- 0L
+    for (algorithm in models) {
+      for (pair.id in colnames(pairs)) {
+        key <- if (length(models) == 1L) pair.id else paste(algorithm, pair.id, sep = ".")
+        pair.names <- pairs[, pair.id]
+        terms <- paste0("`", pair.names, "`")
+        if (algorithm == "GLM") {
+          formula <- stats::reformulate(as.vector(rbind(terms, paste0("I(", terms, "^2)"))), response = "response")
+        } else if (algorithm == "GAM") {
+          formula <- stats::reformulate(paste0("s(", terms, ")"), response = "response",
+                                        env = asNamespace("mgcv"))
+        } else {
+          formula <- stats::reformulate(terms, response = "response")
+        }
+        pair.data <- data.frame(response = response, predictors[, pair.names, drop = FALSE],
+                                check.names = FALSE)
+        if (algorithm == "RF") pair.data$response <- factor(response, levels = c(0, 1))
+        mymodels[[key]] <- setNames(vector("list", ncol(calib.lines)), colnames(calib.lines))
+        predictions[[key]] <- matrix(NA_real_, nrow(predictors), ncol(calib.lines),
+                                      dimnames = list(rownames(predictors), colnames(calib.lines)))
+        for (run in colnames(calib.lines)) {
+          rows <- calib.lines[, run]
+          if (length(unique(response[rows & weights > 0])) != 2L) {
+            stop(algorithm, " pair ", pair.id, ", run ", run, ": calibration requires both response classes with positive weights")
+          }
+          stage <- "fitting"
+          result <- tryCatch({
+            fit <- {
+              if (algorithm == "GLM") {
+                stats::glm(formula, data = pair.data[rows, , drop = FALSE],
+                           family = stats::binomial("logit"), weights = weights[rows],
+                           mustart = rep(0.5, sum(rows)), na.action = stats::na.fail,
+                           control = stats::glm.control(epsilon = 1e-8, maxit = 50))
+              } else if (algorithm == "GAM") {
+                # Match bigboss's smooths and UBRE fitting for binomial responses.
+                do.call(mgcv::gam, list(formula = formula, data = pair.data[rows, , drop = FALSE],
+                          family = stats::binomial("logit"), weights = weights[rows],
+                          method = "GCV.Cp", optimizer = c("outer", "newton"),
+                          control = mgcv::gam.control(epsilon = 1e-6, maxit = 100, trace = FALSE),
+                          na.action = stats::na.fail))
+              } else if (algorithm == "RF") {
+                randomForest::randomForest(formula, data = pair.data[rows, , drop = FALSE],
+                  weights = weights[rows], ntree = 500, mtry = 2, nodesize = 5,
+                  replace = TRUE, sampsize = sum(rows), na.action = stats::na.fail)
+              } else {
+                # gbmDoFold prints CV progress even with verbose = FALSE.
+                gbm.output <- utils::capture.output(
+                  fit <- do.call(gbm::gbm, list(formula = formula, data = pair.data[rows, , drop = FALSE],
+                  distribution = "bernoulli", weights = weights[rows], n.trees = 2500,
+                  interaction.depth = 7, n.minobsinnode = 5, shrinkage = 0.001,
+                  bag.fraction = 0.5, train.fraction = 1, cv.folds = 3,
+                  keep.data = FALSE, verbose = FALSE, class.stratify.cv = NULL, n.cores = 1)))
+                gbm.output <- gbm.output[!grepl("^CV: [0-9]+[[:space:]]*$|^[[:space:]]*$", gbm.output)]
+                if (length(gbm.output)) cat(gbm.output, sep = "\n")
+                fit$n.trees_optim <- gbm::gbm.perf(fit, method = "cv", plot.it = FALSE)
+                if (length(fit$n.trees_optim) != 1L || !is.finite(fit$n.trees_optim) ||
+                    fit$n.trees_optim < 1 || fit$n.trees_optim > fit$n.trees) {
+                  stop("GBM cross-validation did not select a valid tree count")
+                }
+                fit
+              }
+            }
+            stage <- "convergence"
+            if (algorithm %in% c("GLM", "GAM") && !isTRUE(fit$converged)) {
+              stop("fit did not converge")
+            }
+            # Retain a successful fit even if prediction subsequently fails.
+            mymodels[[key]][run] <- list(fit)
+            stage <- "prediction"
+            pred <- if (algorithm == "RF") {
+              stats::predict(fit, newdata = predictors, type = "prob")[, "1"]
+            } else if (algorithm == "GBM") {
+              stats::predict(fit, newdata = predictors, n.trees = fit$n.trees_optim, type = "response")
+            } else stats::predict(fit, newdata = predictors, type = "response")
+            if (!is.numeric(pred) || length(dim(pred)) > 1L || length(pred) != nrow(predictors)) {
+              stop("prediction must be a numeric vector with one value per observation")
+            }
+            if (any(!is.finite(pred)) || any(pred < 0 | pred > 1)) {
+              stop("prediction must contain finite probabilities in [0, 1]")
+            }
+            pred
+          }, error = function(e) e)
+          if (inherits(result, "error")) {
+            failures[nrow(failures) + 1L, ] <- list(algorithm, pair.id, run, stage, conditionMessage(result))
+          } else {
+            predictions[[key]][, run] <- result
+            successful.runs <- successful.runs + 1L
+          }
+        }
+      }
+    }
+    if (nrow(failures)) {
+      details <- paste0(failures$algorithm, " pair ", failures$pair.id, ", run ", failures$run,
+                        " (", failures$stage, "): ", failures$reason)
+      summary <- paste(head(details, 3L), collapse = "; ")
+      if (length(details) > 3L) summary <- paste0(summary, "; ", length(details) - 3L, " further failures")
+      if (!successful.runs) stop("No usable native ESM models: all ", nrow(failures),
+                                 " model runs failed; ", summary, call. = FALSE)
+      warning("Native ESM: ", nrow(failures), " model run(s) unavailable; ", summary, call. = FALSE)
+    }
+    if (!is.null(outdir)) {
+      dir.create(outdir, recursive = TRUE, showWarnings = FALSE)
+      outdir <- normalizePath(outdir, mustWork = TRUE)
+    }
+    return(list(backend = "native", modeling.id = modeling.id, models = models,
+                calib.lines = calib.lines, NbRunEval = NbRunEval, data = data,
+                which.biva = which.biva, pairs = pairs, mymodels = mymodels,
+                predictions = predictions, case.weights = weights, weighting.score = weighting.score,
+                wd = outdir, failures = failures))
   }
-  
-  # ---- Output ----
-  output <- list(
-    modeling.id = modeling.id,
-    models. = grep(modeling.id,
-                   gtools::mixedsort(list.files(getwd(), "models.out",
-                                                recursive = TRUE,
-                                                full.names = TRUE)),
-                   value = TRUE),
-    models = models,
-    calib.lines = calib.lines,
-    NbRunEval = NbRunEval,
-    data = data,
-    wd = getwd(),
-    which.biva = which.biva,
-    mymodels = mymodels
-  )
-  
-  save(output,
-       file = paste("ESM_Modeling..models", modeling.id, "out", sep = "."))
-  
-  return(output)
+
 }
 
 ############################
 # b)  ecospat.ESM.Projection    projects simple bivariate models on new.env.
 ############################
 
-## FUNCTION'S ARGUMENTS
-## ESM.modeling.output:   BIOMOD.formated.data object returned by BIOMOD_FormatingData
-## new.env:               A set of explanatory variables onto which models will be projected . It could be a data.frame, a matrix, and a SpatRaster object. Make sure the column names (data.frame or matrix) or layer Names (SpatRaster) perfectly match with the names of variables used to build the models in the previous steps.
-## parallel:              logical. If TRUE, the parallel computing is enabled
-## cleanup:               numeric. Not available. No cleanup is used by default.
-
-## Details:
-# The basic idea of ensemble of small models (ESMs) is to model a species distribution based on
-# small, simple models, for example all possible bivariate models (i.e.  models that contain only two
-# predictors at a time out of a larger set of predictors), and then combine all possible bivariate models
-# into an ensemble (Lomba et al. 2010; Breiner et al. 2015).
-# The ESM set of functions could be used to build ESMs using simple bivariate models which are
-# averaged using weights based on model performances (e.g. AUC) accoring to Breiner et al (2015).
-# They provide full functionality of the approach described in Breiner et al. (2015).
-# The name of new.env must be a regular expression (see ?regex)
-
-## Values:
-# Returns the projections for all selected models (same as in biomod2) See "BIOMOD.projection.out" for details.
+# Project Full-data members onto named tabular or SpatRaster predictors.
+# See ?ecospat.ESM.Projection for arguments, missing-data rules and saved-file metadata.
 
 ## Authors:
 # Frank Breiner <frank.breiner@unil.ch>
@@ -305,178 +327,137 @@ ecospat.ESM.Modeling <- function(
 # ecospat.ESM.Modeling; ecospat.ESM.EnsembleModeling; ecospat.ESM.EnsembleProjection
 
 ecospat.ESM.Projection <- function(ESM.modeling.output, new.env, name.env = NULL, models = NULL, parallel = FALSE, cleanup = FALSE) {
-  iniwd <- getwd()
-  on.exit(setwd(iniwd))
-  setwd(ESM.modeling.output$wd)
-  if(!is.null(models)){
-    if(!(all(models %in% ESM.modeling.output$models))){
-      stop("models should be NULL or a subset of the modelling techniques used in ecospat.ESM.Modeling")
+  if (!is.list(ESM.modeling.output) || isS4(ESM.modeling.output) ||
+      !identical(ESM.modeling.output$backend, "native"))
+    stop("ecospat.ESM.Projection requires a native fitted object from ecospat.ESM.Modeling; legacy S4/biomod2 projection inputs are no longer supported")
+  if (identical(ESM.modeling.output$backend, "native")) {
+    if (is.null(models)) models <- ESM.modeling.output$models
+    if (!length(models) || anyNA(models) || anyDuplicated(models) ||
+        !all(models %in% ESM.modeling.output$models) || parallel || cleanup) {
+      stop("Native projection requires fitted algorithms and sequential prediction")
     }
-  }else{
-    models <- ESM.modeling.output$models
-  }
-  models. <- ESM.modeling.output$models.
-  mymodels <- ESM.modeling.output$mymodels
-  data <- ESM.modeling.output$data
-  combinations <- combn(colnames(ESM.modeling.output$data@data.env.var), 
-                        2)
-  which.biva <- ESM.modeling.output$which.biva
-  NbRunEval <- ESM.modeling.output$NbRunEval
-  modeling.id <- ESM.modeling.output$modeling.id
-  if (is.matrix(new.env)) {
-    new.env <- as.data.frame(new.env)
-  }
-  if (is.null(name.env)) 
-    name.env <- deparse(substitute(new.env))
-  if (parallel == FALSE) {
-    
-    for (k in 1:length(mymodels)) {
-      mymodel <- mymodels[[k]]
-      dir.create(path = paste0("./","ESM.BIOMOD.",k,"/proj_",paste(name.env, "ESM.BIOMOD", k, modeling.id, sep = ".")))
-      
-      if (is.character(mymodel)) {
-        (next)()
+    if ("RF" %in% models && !requireNamespace("randomForest", quietly = TRUE))
+      stop("Native RF requires the randomForest package")
+    if (is.matrix(new.env)) new.env <- as.data.frame(new.env)
+    raster <- inherits(new.env, "SpatRaster")
+    required <- unique(as.vector(ESM.modeling.output$pairs))
+    if (raster) {
+      if (!all(required %in% names(new.env)) ||
+          anyDuplicated(names(new.env)[names(new.env) %in% required])) {
+        stop("Native raster projection requires uniquely named fitted predictor layers")
       }
-      if (is.data.frame(new.env)) {
-        
-        newdata=new.env[, colnames(new.env) %in% combinations[, k]]
-        models.chosen = grep("allRun",
-                             mymodel@models.computed, 
-                             value = TRUE)
-        
-        for(i in 1:length(models)){ ## Error with BIOMOD_Projection function
-          if(length(grep(models[i],models.chosen))==0){
-            next
+    } else if (!is.data.frame(new.env) || !all(required %in% names(new.env)) ||
+        !all(vapply(new.env[, required, drop = FALSE], is.numeric, logical(1))) ||
+        any(is.infinite(as.matrix(new.env[, required, drop = FALSE])))) {
+      stop("Native projection requires numeric fitted predictors without infinite values")
+    }
+    if (is.null(name.env)) name.env <- "projection"
+    predict.member <- function(model, data) {
+      # terra may inspect a block containing only missing predictor cells.
+      present <- stats::complete.cases(data)
+      result <- rep(NA_real_, nrow(data))
+      if (!any(present)) return(result)
+      data <- data[present, , drop = FALSE]
+      if (any(!is.finite(as.matrix(data)))) stop("nonfinite required predictor values")
+      prediction <- if (algorithm == "RF") {
+        stats::predict(model, newdata = data, type = "prob")[, "1"]
+      } else if (algorithm == "GBM") {
+        stats::predict(model, newdata = data, n.trees = model$n.trees_optim, type = "response")
+      } else stats::predict(model, newdata = data, type = "response")
+      if (!is.numeric(prediction) || length(dim(prediction)) > 1L || length(prediction) != nrow(data)) {
+        stop("prediction must have one probability per observation")
+      }
+      if (any(!is.finite(prediction)) || any(prediction < 0 | prediction > 1)) {
+        stop("prediction must contain finite probabilities in [0, 1]")
+      }
+      result[present] <- round(prediction * 1000)
+      result
+    }
+    export <- !is.null(ESM.modeling.output$wd)
+    files <- unavailable <- character()
+    member.predictions <- list()
+    missing.rows <- list()
+    failures <- ESM.modeling.output$failures
+    for (algorithm in models) {
+      for (pair.id in colnames(ESM.modeling.output$pairs)) {
+        key <- if (length(ESM.modeling.output$models) == 1L) pair.id else paste(algorithm, pair.id, sep = ".")
+        id <- paste0(algorithm, ".ESM.BIOMOD.", pair.id)
+        fits <- ESM.modeling.output$mymodels[[key]]
+        fit <- if (is.list(fits)) fits[["Full"]]
+        recorded <- if (!is.null(failures)) failures[failures$algorithm == algorithm &
+          failures$pair.id == pair.id & failures$run == "Full", , drop = FALSE]
+        reason <- NULL
+        if (!is.null(recorded) && nrow(recorded)) {
+          reason <- paste0("recorded Full ", recorded$stage[1], " failure: ", recorded$reason[1])
+        } else if (!is.list(fit) || !inherits(fit, switch(algorithm, GLM = "glm", GAM = "gam",
+                    RF = "randomForest", GBM = "gbm"))) {
+          reason <- "missing or invalid Full-data model"
+        } else if (algorithm %in% c("GLM", "GAM") && !isTRUE(fit$converged)) {
+          reason <- "Full-data model did not converge"
+        } else if (algorithm == "GBM" && (!is.numeric(fit$n.trees_optim) ||
+                   length(fit$n.trees_optim) != 1L ||
+                   !is.finite(fit$n.trees_optim) || fit$n.trees_optim < 1 ||
+                   !is.numeric(fit$n.trees) || length(fit$n.trees) != 1L ||
+                   !is.finite(fit$n.trees) || fit$n.trees_optim > fit$n.trees)) {
+          reason <- "invalid Full-data GBM optimal tree count"
+        }
+        if (!is.null(reason)) {
+          unavailable[id] <- reason
+          next
+        }
+        basename <- paste0("proj_", name.env, ".", algorithm, ".ESM.BIOMOD.",
+                           pair.id, ".", ESM.modeling.output$modeling.id)
+        file <- character()
+        if (export && raster) {
+          folder <- file.path(ESM.modeling.output$wd, paste0("ESM.BIOMOD.", pair.id),
+            paste0("proj_", name.env, ".ESM.BIOMOD.", pair.id, ".", ESM.modeling.output$modeling.id))
+          dir.create(folder, recursive = TRUE, showWarnings = FALSE)
+          file <- file.path(folder, paste0(basename, ".tif"))
+        } else if (export) file <- file.path(ESM.modeling.output$wd, paste0(basename, ".RData"))
+        existed <- export && file.exists(file)
+        error <- tryCatch({
+          if (raster) {
+            # Only this pair's predictors determine its spatial mask.
+            map <- terra::predict(new.env[[ESM.modeling.output$pairs[, pair.id]]], fit,
+              fun = predict.member, na.rm = TRUE, index = 1, filename = "",
+              wopt = list(names = sub("^proj_", "", basename)))
+            if (export) terra::writeRaster(map, file, overwrite = TRUE)
+          } else {
+            pair.env <- new.env[, ESM.modeling.output$pairs[, pair.id], drop = FALSE]
+            map <- predict.member(fit, pair.env)
+            names(map) <- rownames(new.env)
+            missing.rows[[id]] <- names(map)[!stats::complete.cases(pair.env)]
+            if (export) save(map, file = file)
           }
-          modelToProject <- get(biomod2::BIOMOD_LoadModels(mymodel,full.name = grep(paste0("_",models[i]),models.chosen,value = TRUE)))
-          if(models[i]=="MAXENT"){
-            map <- biomod2::predict(modelToProject,newdata=newdata,temp_workdir = modelToProject@model_output_dir,overwrite=T,on_0_1000 = TRUE, omit.na = TRUE)
-          }else{
-            map <- biomod2::predict(modelToProject,newdata=newdata,overwrite=T,on_0_1000 = TRUE, omit.na = TRUE)
-          }
-          
-          save(map,file=file.path(paste0("./","ESM.BIOMOD.",k,"/proj_",paste(name.env, "ESM.BIOMOD", k, modeling.id, sep = "."),"/proj_",paste(name.env,models[i] ,"ESM.BIOMOD", k, modeling.id, sep = "."),".RData")))
-          
-          
+          NULL
+        }, error = function(e) conditionMessage(e))
+        if (!is.null(error)) {
+          unavailable[id] <- paste0("Full-data projection failed: ", error)
+          if (export && !existed) unlink(file)
+        } else {
+          files <- c(files, file)
+          member.predictions[[id]] <- map
         }
       }
-      if (inherits(new.env, "SpatRaster")) {
-        
-        newdata=newdata=terra::subset(new.env,combinations[, k])
-        models.chosen = grep("allRun",
-                             mymodel@models.computed, 
-                             value = TRUE)
-        
-        for(i in 1:length(models)){
-          if(length(grep(models[i],models.chosen))==0){
-            next
-          }
-          modelToProject <- get(biomod2::BIOMOD_LoadModels(mymodel,full.name = grep(paste0("_",models[i]),models.chosen,value = TRUE)))
-          if(models[i]=="MAXENT"){
-            map <- biomod2::predict(modelToProject,newdata=newdata,temp_workdir = modelToProject@model_output_dir,overwrite=T,on_0_1000 = TRUE, omit.na = TRUE)
-          }else{
-            map <- biomod2::predict(modelToProject,newdata=newdata,overwrite=T,on_0_1000 = TRUE, omit.na = TRUE)
-          }
-          
-          terra::writeRaster(map,paste0("./","ESM.BIOMOD.",k,"/proj_",paste(name.env, "ESM.BIOMOD", k, modeling.id, sep = "."),"/proj_",paste(name.env,models[i] ,"ESM.BIOMOD", k, modeling.id, sep = "."),".tif"),overwrite =TRUE)
-        }
-        
-        
-      }      
     }
+    if (!length(member.predictions)) stop("No usable native Full-data projections; ",
+      sub("[.]ESM[.]BIOMOD[.]", " pair ", names(unavailable)[1]), ": ", unavailable[1])
+    if (length(unavailable)) warning("Unavailable native projection members: ",
+      paste(paste0(sub("[.]ESM[.]BIOMOD[.]", " pair ", names(unavailable)), ": ", unavailable), collapse = "; "))
+    output <- list(proj.name = name.env, modeling.id = ESM.modeling.output$modeling.id,
+                models = models, pred.biva = files, NbRunEval = ESM.modeling.output$NbRunEval,
+                name.env = name.env, new.env.raster = raster, wd = ESM.modeling.output$wd,
+                which.biva = ESM.modeling.output$which.biva)
+    # Record observation identities, geometry and missing rows for saved-file validation.
+    attr(output, "native.projection") <- list(observations = if (!raster) rownames(new.env),
+      geometry = if (raster) list(dim = c(terra::nrow(new.env), terra::ncol(new.env)),
+        extent = as.vector(terra::ext(new.env)), crs = terra::crs(new.env)), unavailable = unavailable, missing.rows = missing.rows)
+    if (export && raster) save(output, file = file.path(output$wd,
+      paste("ESM_Projections", name.env, output$modeling.id, "out", sep = ".")))
+    output$member.predictions <- member.predictions
+    return(output)
   }
-  if (parallel == TRUE) {
-    
-    if (inherits(new.env, "SpatRaster")) {
-      new.env <- terra::wrap(new.env) ## Allow parallelisation
-    }
-    
-    for(g in 1:length(mymodels)){
-      dir.create(path = paste0("./","ESM.BIOMOD.",g,"/proj_",paste(name.env, "ESM.BIOMOD", g, modeling.id, sep = ".")))
-    }
-    
-    foreach::foreach(k = 1:length(mymodels), .packages = c("biomod2",
-                                                           "terra","base")) %dopar% {
-                                                             mymodel <- mymodels[[k]]
-                                                             
-                                                             if (!(is.character(mymodel))) {
-                                                               i=0
-                                                               setwd(ESM.modeling.output$wd)
-                                                               
-                                                               if (is.data.frame(new.env)) {
-                                                                 
-                                                                 newdata=new.env[, colnames(new.env) %in% combinations[, k]]
-                                                                 models.chosen = grep("allRun",
-                                                                                      mymodel@models.computed, 
-                                                                                      value = TRUE)
-                                                                 
-                                                                 for(i in 1:length(models)){
-                                                                   if(length(grep(models[i],models.chosen))==0){
-                                                                     next
-                                                                   }
-                                                                   modelToProject <- get(biomod2::BIOMOD_LoadModels(mymodel,full.name = grep(paste0("_",models[i]),models.chosen,value = TRUE)))
-                                                                   if(models[i]=="MAXENT"){
-                                                                     map <- biomod2::predict(modelToProject,newdata=newdata,temp_workdir = modelToProject@model_output_dir,overwrite=T,on_0_1000 = TRUE, omit.na = TRUE)
-                                                                   }else{
-                                                                     map <- biomod2::predict(modelToProject,newdata=newdata,overwrite=T,on_0_1000 = TRUE, omit.na = TRUE)
-                                                                   }
-                                                                   
-                                                                   save(map,file=file.path(paste0("./","ESM.BIOMOD.",k,"/proj_",paste(name.env, "ESM.BIOMOD", k, modeling.id, sep = "."),"/proj_",paste(name.env,models[i] ,"ESM.BIOMOD", k, modeling.id, sep = "."),".RData")))
-                                                                   
-                                                                   
-                                                                 }
-                                                               }else{
-                                                                 new.env <- terra::rast(new.env)
-                                                                 
-                                                                 newdata <- terra::subset(new.env, combinations[, k])
-                                                                 new.env <- terra::wrap(new.env)
-                                                                 models.chosen = grep("allRun",
-                                                                                      mymodel@models.computed,
-                                                                                      value = TRUE)
-                                                                 
-                                                                 for(i in 1:length(models)){
-                                                                   if(length(grep(models[i],models.chosen))==0){
-                                                                     next
-                                                                   }
-                                                                   modelToProject <- get(biomod2::BIOMOD_LoadModels(mymodel,full.name = grep(paste0("_",models[i]),models.chosen,value = TRUE)))
-                                                                   if(models[i]=="MAXENT"){
-                                                                     map <- biomod2::predict(modelToProject,newdata=newdata,temp_workdir = modelToProject@model_output_dir,on_0_1000 = TRUE, omit.na = TRUE,overwrite=T)
-                                                                   }else{
-                                                                     map <- biomod2::predict(modelToProject,newdata=newdata,on_0_1000 = TRUE, omit.na = TRUE,overwrite=T)
-                                                                   }
-                                                                   
-                                                                   terra::writeRaster(map,file=file.path(paste0(ESM.modeling.output$wd,"/","ESM.BIOMOD.",k,"/proj_",paste(name.env, "ESM.BIOMOD", k, modeling.id, sep = "."),"/proj_",paste(name.env,models[i] ,"ESM.BIOMOD", k, modeling.id, sep = "."),".tif")),overwrite=T)
-                                                                   
-                                                                   
-                                                                 }
-                                                                 
-                                                               }
-                                                               
-                                                             }
-                                                           }
-    if(!is.data.frame(new.env)){
-      new.env <- terra::rast(new.env)
-    }
-    
-  }
-  if (cleanup != FALSE) {
-    warning("Unfortunately cleanup is no more available. Please use terra::tmpFiles after this function to remove temporary files.")
-  }
-  output <- list(proj.name = name.env, modeling.id = modeling.id, 
-                 models. = grep(modeling.id, gtools::mixedsort(list.files(getwd(), 
-                                                                          "models.out", recursive = TRUE, full.names = TRUE)), 
-                                value = TRUE), models = models, pred.biva = grep(modeling.id, 
-                                                                                 gtools::mixedsort(list.files(getwd(), paste("proj_", 
-                                                                                                                             name.env, sep = ""), recursive = TRUE, full.names = TRUE)), 
-                                                                                 value = TRUE), NbRunEval = NbRunEval, name.env = name.env, 
-                 new.env.raster = inherits(new.env, "SpatRaster"), wd = getwd(), 
-                 which.biva = which.biva)
-  save(output, file = paste("ESM_Projections", name.env, modeling.id, 
-                            "out", sep = "."))
-  setwd(iniwd)
-  return(output)
 }
-      
 
 ############################
 # c)  ecospat.ESM.EnsembleModeling		Evaluates and averages simple bivariate models to	ESMs
@@ -486,18 +467,9 @@ ecospat.ESM.Projection <- function(ESM.modeling.output, new.env, name.env = NULL
 #Description
 ## Evaluates and averages simple bivariate models  by weighted means to Ensemble Small Models as in Lomba et al. 2010 and Breiner et al. 2015.
 
-## FUNCTION'S ARGUMENTS
-## ESM.modeling.output:   BIOMOD.formated.data object returned by BIOMOD_FormatingData
-## weighting.score:       evaluation score used to weight single models to build ensembles: 'AUC', 'SomersD' (2xAUC-1), 'Kappa', 'TSS' or 'Boyce'
-## threshold:             models evaluated equal or worse than the threshold will be removed from building the ensembles (Default: 0.5 AUC and 0 for the other inidces; a threshold of 0.5 for AUC and 0 for SomersD and Boyce index will remove models no better than random from the ensembles)
-
-## Values:
-# species:          species name
-# ESM.fit:          data.frame of the predicted values for the data used to build the models.
-# ESM.evaluations:  data.frame with evaluations scores for the ESMs
-# weights:          weighting scores used to weight the bivariate models to build the single ESM
-# weights.EF:       weighting scores used to weight the single ESM to build the ensemble of ESMs from different modelling techniques (only available if >1 modelling techniques were selected).
-# failed:           bivariate models which failed because they could not be calibrated.
+# See ?ecospat.ESM.EnsembleModeling for weighting, eligibility and outputs.
+# Member and algorithm weights use validation scores from individual runs,
+# not pooled scores.
 
 ## Authors:
 # Frank Breiner
@@ -505,348 +477,287 @@ ecospat.ESM.Projection <- function(ESM.modeling.output, new.env, name.env = NULL
 
 ## References
 #Lomba, A., L. Pellissier, C. F. Randin, J. Vicente, F. Moreira, J. Honrado, and A. Guisan. 2010. Overcoming the rare species modelling paradox: A novel hierarchical framework applied to an Iberian endemic plant. Biological Conservation 143:2647-2657.
-#Breiner, F. B., A. Guisan, A. Bergamini, M. P. Nobis. 2015. Overcoming limitations of modelling rare species by using ensembles of small models. Methods in Ecology and Evolution, submitted.
+# Breiner, F. T., Guisan, A., Bergamini, A. & Nobis, M. P. (2015). Overcoming limitations of modelling rare species by using ensembles of small models. Methods in Ecology and Evolution, 6, 1210-1218. DOI: 10.1111/2041-210X.12403.
 
 ## See also
-# ecospat.ESM.Modeling; ecospat.ESM.MergeModels
+# ecospat.ESM.Modeling
 
-ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, threshold = NULL, models=NULL){
-  if (!weighting.score %in% c("AUC", "TSS", "Boyce", "Kappa", 
-                              "SomersD")) {
-    stop("weighting score not supported! Choose one of the following: AUC, TSS, Boyce, Kappa or SomersD")
-  }
-  iniwd <- getwd()
-  on.exit(setwd(iniwd))
-  setwd(ESM.modeling.output$wd)
-  data <- ESM.modeling.output$data
-  models. <- ESM.modeling.output$models.
-  NbRunEval <- ESM.modeling.output$NbRunEval
-  if(!is.null(models)){
-    if(!(all(models %in% ESM.modeling.output$models))){
-      stop("models should be NULL or a subset of the modelling techniques used in ecospat.ESM.Modeling")
+ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, threshold = NULL, models=NULL, pooled.evaluation = TRUE){
+  if (!is.list(ESM.modeling.output) || isS4(ESM.modeling.output) ||
+      !identical(ESM.modeling.output$backend, "native"))
+    stop("ecospat.ESM.EnsembleModeling requires a native modeling output from ecospat.ESM.Modeling; legacy S4/biomod2 ensemble inputs are no longer supported")
+  if (!is.logical(pooled.evaluation) || length(pooled.evaluation) != 1L || is.na(pooled.evaluation))
+    stop("pooled.evaluation must be a single logical value")
+  native <- identical(ESM.modeling.output$backend, "native")
+  if (native) {
+    if (missing(weighting.score)) weighting.score <- ESM.modeling.output$weighting.score
+    if (is.null(models)) models <- ESM.modeling.output$models
+    if (!length(models) || anyNA(models) || anyDuplicated(models) ||
+        !all(models %in% ESM.modeling.output$models) || !weighting.score %in% c("AUC", "TSS", "Kappa", "Boyce", "SomersD")) {
+      stop("Native ensemble modeling supports fitted GLM/GAM/RF/GBM algorithms with AUC, TSS, Kappa, Boyce or SomersD weighting")
     }
-  }else{
-    models <- ESM.modeling.output$models
-  }
-  calib.lines <- as.data.frame(ESM.modeling.output$calib.lines)
-  ESM_Projection <- ESM.modeling.output$ESM_Projection
-  new.env <- ESM.modeling.output$new.env
-  
-  for (i in seq_along(models.)) {
-    
-    file_i <- models.[i]
-    
-    if (!file.exists(file_i)) {
-      warning(paste("Skipping missing model file:", file_i))
-      next
+    if (is.null(threshold)) threshold <- if (weighting.score == "AUC") 0.5 else 0
+    if (!is.numeric(threshold) || length(threshold) != 1L || !is.finite(threshold)) {
+      stop("threshold must be a finite number")
     }
-    
-    load(file_i)
-  }
-  
-  models. <- NULL
-  for (n in 1:length(ESM.modeling.output$modeling.id)) {
-    tmp.list.files <- grep(ESM.modeling.output$modeling.id[n], 
-                           grep(paste(".", ESM.modeling.output$modeling.id[n], 
-                                      ".models.out", sep = ""), ls(), value = TRUE, 
-                                fixed = TRUE), value = TRUE)
-    models. <- c(models., tmp.list.files[gtools::mixedorder(gsub(".", 
-                                                         "_", tmp.list.files, fixed = TRUE))])
-  }
-  mymodel <- list()
-  
-  valid_models <- models.[!is.na(models.) & nzchar(models.)]
-  
-  mymodel <- vector("list", length(valid_models))
-  
-  for (i in seq_along(valid_models)) {
-    
-    obj_name <- valid_models[i]
-    
-    if (!exists(obj_name)) {
-      warning(paste("Skipping missing object:", obj_name))
-      next
-    }
-    
-    mymodel[[i]] <- get(obj_name)
-  }
-  
-  weights <- unlist(lapply(mymodel, function(x) {
-    y <- x
-    if (weighting.score == "Boyce") {
-    ## Possible errors can appear in this section
-      z <- biomod2::get_predictions(y, model.as.col = TRUE)
-      z <- z[, -grep("allRun",colnames(z))]
-      y.eval <- biomod2::get_evaluations(y)
-      y.eval$run[y.eval$run=="allRun"] = "Full"
-
-      modGenerated <- unique(y.eval$algo)
-      x <- matrix(0, nrow = length(modGenerated), 
-                  ncol = NbRunEval + 1)
-      x[,]=NA
-      colnames(x) =  c(paste0("RUN",1:NbRunEval),"Full")
-      rownames(x) = unique(y.eval$algo)
-      
-      if(length(modGenerated) != length(models)){
-        warning(cat(paste("\nAll", setdiff(models, modGenerated), "models failed for", y@sp.name,collapse = " ; ")))
-      }
-      
-      if(anyNA(data@data.species)){
-        data@data.species[is.na(data@data.species)] =0
-      }
-      
-      if (length(models) > 1) {
-        x[, ] <- NA
-        if(length(modGenerated)>1){
-          x <- x[, colnames(x) != "Full" & colnames(x) != 
-                   paste("RUN", NbRunEval + 1, sep = "")]
-        }else{
-          x <- t(as.data.frame(x[, colnames(x) != "Full"]))
-          rownames(x) = modGenerated
+    iniwd <- getwd()
+    response <- ESM.modeling.output$data$response
+    species <- ESM.modeling.output$data$species
+    calib.lines <- as.data.frame(ESM.modeling.output$calib.lines)
+    NbRunEval <- ESM.modeling.output$NbRunEval
+    pair.ids <- colnames(ESM.modeling.output$pairs)
+    bivariate.evaluations <- NULL
+    weights <- numeric()
+    test.ESM <- NULL
+    failures <- ESM.modeling.output$failures
+    if (is.null(failures)) failures <- data.frame(algorithm = character(), pair.id = character(),
+      run = character(), stage = character(), reason = character())
+    for (algorithm in models) {
+      keys <- if (length(ESM.modeling.output$models) == 1L) pair.ids else paste(algorithm, pair.ids, sep = ".")
+      predictions <- ESM.modeling.output$predictions[keys]
+      full.available <- logical(length(pair.ids))
+      algorithm.weights <- setNames(numeric(length(pair.ids)), paste0(algorithm, ".ESM.BIOMOD.", pair.ids))
+      for (i in seq_along(pair.ids)) {
+        pair.id <- pair.ids[i]
+        pred <- predictions[[i]]
+        runs <- names(calib.lines)
+        if (is.null(pred)) pred <- matrix(NA_real_, length(response), length(runs))
+        if (!is.matrix(pred) || !is.numeric(pred) ||
+            !identical(dim(pred), c(length(response), length(runs)))) {
+          stop(algorithm, " pair ", pair.id, ": invalid prediction matrix dimensions")
         }
-      }
-      else {
-        x[] <- NA
-        x <- x[, colnames(x) != "Full" & colnames(x) != 
-                 paste("RUN", NbRunEval + 1, sep = "")]
-      }
-      for (n in 1:(length(models))) {
-        model <- models[n]
-        if (!TRUE %in% c(grepl("Full", y@models.failed), 
-                         grepl(paste("RUN", NbRunEval + 1, sep = ""), 
-                               y@models.failed))) {
-          for (i in 1:NbRunEval) {
-            if (length(grep(paste("RUN", i, "_", 
-                                  model, sep = ""), colnames(z)))!=0) {
-              if (length(models) > 1) {
-                
-                  x[rownames(x) == model, colnames(x) == 
-                      paste("RUN", i, sep = "")] <- ecospat.boyce(z[!calib.lines[,i ],grep(paste("RUN", i, "_", model, sep = ""), colnames(z))], 
-                                                                  z[ data@data.species ==  1 & !calib.lines[,i],grep(paste("RUN", i, "_", model, 
-                                                                                                                           sep = ""), colnames(z))], PEplot = F)$cor
-                
-
-              }else {
-
-                  x[names(x) == paste("RUN", i, sep = "")] <- ecospat.boyce(z[!calib.lines[,i ],grep(paste("RUN", i, "_", model, sep = ""), colnames(z))], 
-                                                                            z[data@data.species ==  1 & ! calib.lines[,i],grep(paste("RUN", i, "_", model, 
-                                                                                                                                     sep = ""), colnames(z))], PEplot = F)$cor
-                
+        if (!is.null(colnames(pred))) {
+          if (anyDuplicated(colnames(pred)) || !setequal(colnames(pred), runs)) {
+            stop(algorithm, " pair ", pair.id, ": prediction run identities do not match calibration")
+          }
+          pred <- pred[, runs, drop = FALSE]
+        }
+        ids <- rownames(ESM.modeling.output$data$predictors)
+        if (!is.null(ids) && !is.null(rownames(pred))) {
+          if (anyDuplicated(rownames(pred)) || !setequal(rownames(pred), ids)) {
+            stop(algorithm, " pair ", pair.id, ": prediction observation identities do not match modeling data")
+          }
+          pred <- pred[ids, , drop = FALSE]
+        }
+        fits <- ESM.modeling.output$mymodels[[keys[i]]]
+        available <- vapply(runs, function(run) {
+          fit <- fits[[run]]
+          registered <- !is.null(failures) && nrow(failures) > 0L &&
+            any(failures$algorithm == algorithm & failures$pair.id == pair.id & failures$run == run)
+          column <- match(run, runs)
+          fit.valid <- inherits(fit, switch(algorithm, GLM = "glm", GAM = "gam",
+            RF = "randomForest", GBM = "gbm"))
+          converged <- !(algorithm %in% c("GLM", "GAM") && fit.valid &&
+            !is.null(fit$converged) && !isTRUE(fit$converged))
+          pred.valid <- all(is.finite(pred[, column]) & pred[, column] >= 0 & pred[, column] <= 1)
+          if (!registered && (!fit.valid || !converged || !pred.valid)) {
+            failures[nrow(failures) + 1L, ] <<- list(algorithm, pair.id, run,
+              if (!fit.valid) "fitting" else if (!converged) "convergence" else "prediction",
+              if (!fit.valid) "fitted model unavailable or invalid" else if (!converged)
+                "fit did not converge" else "prediction unavailable or invalid")
+          }
+          !registered && fit.valid && converged && pred.valid
+        }, logical(1))
+        full.available[i] <- available["Full"]
+        pred[, !available] <- NA_real_
+        # Evaluate and aggregate member probabilities on the rounded 0--1000 scale.
+        predictions[i] <- list(round(pred * 1000))
+        validation <- rep(NA_real_, NbRunEval)
+        for (run in seq_len(NbRunEval + 1L)) {
+          rows <- calib.lines[, run]
+          if (!available[run]) {
+            calibration <- score <- NA_real_
+          } else if (weighting.score %in% c("AUC", "SomersD")) {
+            calibration <- .ecospat.evaluationScores(
+              cbind(resp = response[rows], pred = predictions[[i]][rows, run] / 1000), "auc")[1, "AUC"]
+            score <- NA_real_
+            if (run <= NbRunEval) {
+              if (length(unique(response[!rows])) == 2L) {
+                score <- .ecospat.evaluationScores(
+                  cbind(resp = response[!rows], pred = predictions[[i]][!rows, run] / 1000), "auc")[1, "AUC"]
+              }
+              validation[run] <- round(score, 3)
+            }
+          } else if (weighting.score == "Boyce") {
+            calibration <- ecospat.boyce(predictions[[i]][rows, run],
+              predictions[[i]][rows & response == 1, run], PEplot = FALSE)$cor
+            score <- NA_real_
+            if (run <= NbRunEval && any(!rows) && any(!rows & response == 1)) {
+              score <- ecospat.boyce(predictions[[i]][!rows, run],
+                predictions[[i]][!rows & response == 1, run], PEplot = FALSE)$cor
+              validation[run] <- score
+            }
+          } else {
+            # Calibration selects the cutoff; validation uses the same cutoff.
+            binary.score <- function(obs, pred, cutoff) {
+              if (length(unique(obs)) != 2L) return(NA_real_)
+              positive <- pred >= cutoff
+              sensitivity <- mean(positive[obs == 1])
+              specificity <- mean(!positive[obs == 0])
+              if (weighting.score == "TSS") return(sensitivity + specificity - 1)
+              observed <- mean(obs == 1)
+              expected <- mean(positive) * observed + mean(!positive) * (1 - observed)
+              (mean(positive == obs) - expected) / (1 - expected)
+            }
+            fit <- predictions[[i]][rows, run]
+            scale <- if (max(fit) <= 1) 1 else 1000
+            digits <- if (scale == 1) 3 else 0
+            if (length(unique(fit)) == 1L) {
+              cutoffs <- round(c(mean(c(0, fit[1])), mean(c(scale, fit[1]))))
+            } else {
+              cutoffs <- unique(round(c(seq(min(fit), max(fit), length.out = 100),
+                                        min(fit), max(fit)), digits))
+              if (length(cutoffs) < 3L) {
+                cutoffs <- round(c(min(fit) / 2, cutoffs, mean(c(scale, max(fit)))))
               }
             }
-          }
-        }
-      }
-      if (length(models) > 1) {
-        x <- round(apply(x, 1, mean, na.rm = TRUE), 4)
-      }
-      else {
-        x <- round(mean(x, na.rm = TRUE), 4)
-      }
-    }
-    else {
-      y.eval <- biomod2::get_evaluations(y)
-      y.eval$run[y.eval$run=="allRun"] = "Full"
-      
-     modGenerated <- unique(y.eval$algo)
-      x <- matrix(0, nrow = length(modGenerated), 
-                  ncol = NbRunEval + 1)
-      x[,]=NA
-      colnames(x) =  c(paste0("RUN",1:NbRunEval),"Full")
-      rownames(x) = unique(y.eval$algo)
-      
-      x.calib <- x
-      
-      for(h in 1:length(modGenerated)){
-        inter <- y.eval[y.eval$algo == modGenerated[h],]
-        x[modGenerated[h],inter$run] = inter$validation
-        x.calib[modGenerated[h],inter$run] = inter$calibration
-      }
-      if(length(modGenerated) != length(models)){
-        warning(cat(paste("\nAll", setdiff(models, modGenerated), "models failed for", y@sp.name,collapse = " ; ")))
-      }
-      
-      if (length(models) > 1) {
-        for (row in modGenerated) {
-          if (ncol(calib.lines) == NbRunEval + 1) {
-            if (is.na(x.calib[row, NbRunEval + 1])) {
-              x[row, ] <- NA
+            scores <- vapply(cutoffs, function(cutoff)
+              binary.score(response[rows], fit, cutoff), numeric(1))
+            # Preserve historical arithmetic when identifying tied optimal cutoffs.
+            scores <- 1 - abs(1 - scores)
+            calibration <- score <- NA_real_
+            if (any(is.finite(scores))) {
+              calibration <- max(scores[is.finite(scores)])
+              cutoff <- median(cutoffs[is.finite(scores) & scores == calibration])
+              if (run <= NbRunEval) {
+                score <- binary.score(response[!rows], predictions[[i]][!rows, run], cutoff)
+              }
             }
+            if (run <= NbRunEval) validation[run] <- round(score, 3)
           }
-        }
-        if(length(modGenerated)>1){
-          x <- x[, colnames(x) != "Full" & colnames(x) != 
-                   paste("RUN", NbRunEval + 1, sep = "")]
-        }else{
-          x <- t(as.data.frame(x[, colnames(x) != "Full"]))
-          rownames(x) = modGenerated
-        }
-        if (NbRunEval > 1) {
-          x <- round(apply(x, 1, mean, na.rm = TRUE), 
-                     4)
-        }
-      }
-      else {
-        if (ncol(calib.lines) == NbRunEval + 1) {
-          if (is.na(x.calib[NbRunEval + 1])) {
-            x <- NA
+          if (!is.finite(calibration)) calibration <- NA_real_
+          if (!is.finite(score)) score <- NA_real_
+          if (weighting.score == "SomersD") {
+            calibration <- 2 * round(calibration, 3) - 1
+            score <- 2 * round(score, 3) - 1
           }
+          evaluation <- data.frame(pair.id = as.integer(pair.id), RUN = names(calib.lines)[run],
+                       calibration = round(calibration, 3), validation = round(score, 3), row.names = NULL)
+          if (length(ESM.modeling.output$models) > 1L) evaluation$algorithm <- algorithm
+          bivariate.evaluations <- rbind(bivariate.evaluations, evaluation)
         }
-        x <- x[, colnames(x) != "Full" & colnames(x) != 
-                 paste("RUN", NbRunEval + 1, sep = "")]
-        x <- round(mean(x, na.rm = TRUE), 4)
+        if (any(!is.finite(validation))) {
+          warning(algorithm, " pair ", pair.id, ": undefined ", weighting.score,
+                  " validation scores omitted for runs: ",
+                  paste(names(calib.lines)[which(!is.finite(validation))], collapse = ", "),
+                  " (reduced evaluation coverage)")
+        }
+        algorithm.weights[i] <- if (any(is.finite(validation))) {
+          round(mean(validation[is.finite(validation)]), 4)
+        } else NA_real_
+        if (weighting.score == "SomersD") algorithm.weights[i] <- 2 * algorithm.weights[i] - 1
       }
-      if (weighting.score == "SomersD") {
-        x <- x * 2 - 1
+      evaluated <- is.finite(algorithm.weights) & full.available
+      keep <- evaluated & algorithm.weights > threshold & algorithm.weights > 0
+      if (!any(keep)) stop("No bivariate ", algorithm, "s have positive ", weighting.score,
+        " weights above threshold with available Full models; unavailable Full pairs: ",
+        paste(pair.ids[!full.available], collapse = ", "), "; no valid validation scores: ",
+        paste(pair.ids[!is.finite(algorithm.weights)], collapse = ", "))
+      if (any(!full.available)) warning(algorithm, ": unavailable Full models excluded for pairs: ",
+                                       paste(pair.ids[!full.available], collapse = ", "))
+      if (any(evaluated & !keep)) warning("Bivariate ", algorithm, "s excluded by the ", weighting.score, " threshold: ",
+                              paste(pair.ids[evaluated & !keep], collapse = ", "))
+      # Mixed contribution means count known evaluated exclusions as zeros.
+      stored.weights <- algorithm.weights
+      stored.weights[evaluated & !keep] <- 0
+      stored.weights[!evaluated] <- NA_real_
+      weights <- c(weights, if (length(models) > 1L) stored.weights[is.finite(stored.weights)]
+                           else algorithm.weights[keep])
+      algorithm.weights <- algorithm.weights[keep]
+      predictions <- predictions[keep]
+      algorithm.predictions <- matrix(NA_real_, length(response), NbRunEval + 1L,
+        dimnames = list(NULL, c(paste0("RUN", seq_len(NbRunEval), "_", algorithm), paste0("Full_", algorithm))))
+      for (run in seq_len(ncol(algorithm.predictions))) {
+        members <- do.call(cbind, lapply(predictions, function(x) x[, run]))
+        available <- vapply(seq_len(ncol(members)), function(j) all(is.finite(members[, j])), logical(1))
+        if (!all(available)) warning(algorithm, ": reduced member coverage in run ",
+          names(calib.lines)[run], " (", sum(available), "/", length(available), " eligible members)")
+        if (any(available)) {
+          algorithm.predictions[, run] <- apply(members[, available, drop = FALSE], 1,
+            weighted.mean, w = algorithm.weights[available])
+        }
       }
+      test.ESM <- cbind(test.ESM, algorithm.predictions)
     }
-    if(length(models)==1){
-      names(x) <- paste(unique(y.eval$algo), y@sp.name, sep = ".")
-    }else{ ## Here need to test
-      names(x) <- paste(names(x), y@sp.name, sep = ".")
-    }
-    
-    return(x)
-  }), recursive = TRUE)
-  failed.mod <- "none"
-  failed.mod <- lapply(mymodel, function(x) {
-    return(if (x@models.failed[1] == "none") {
-      paste(x@sp.name, "none", sep = ": ")
-    } else {
-      x@models.failed
+    test.ESM <- as.data.frame(test.ESM)
+    failed.mod <- lapply(pair.ids, function(id) {
+      f <- if (!is.null(failures)) failures[failures$pair.id == id & failures$algorithm %in% models, , drop = FALSE]
+      if (is.null(f) || !nrow(f)) return(paste0("ESM.BIOMOD.", id, ": none"))
+      paste0("ESM.BIOMOD.", id, "_", f$run, "_", f$algorithm, " (", f$stage, "): ", f$reason)
     })
-  })
-  failed <- "none"
-  if (sum(is.na(weights)) > 0) {
-    warning(cat(paste("\n\n\n################################\n", 
-                      paste("The following bivariate model(s) failed and are not included for building the ESMs\n", 
-                            sep = " "))), print(names(which(is.na(weights)))))
-    failed <- names(which(is.na(weights)))
   }
-  if (is.null(threshold)) {
-    if (weighting.score == "AUC") {
-      threshold <- 0.5
+  # Evaluate available columns independently; unavailable predictions never become zeros.
+  evaluate.run <- function(DATA1, rows) {
+    columns <- names(DATA1)[-(1:2)]
+    EVAL1 <- data.frame(model = columns, threshold = NA_real_, sensitivity = NA_real_,
+      specificity = NA_real_, Kappa = NA_real_, AUC = NA_real_, sensitivity.sd = NA_real_,
+      specificity.sd = NA_real_, Kappa.sd = NA_real_, AUC.sd = NA_real_)
+    obs <- DATA1[rows, 2]
+    valid <- vapply(columns, function(column) length(obs) > 0L &&
+      all(is.finite(obs)) && all(is.finite(DATA1[rows, column])), logical(1))
+    if (length(unique(obs)) == 2L && any(valid)) {
+      input <- DATA1[rows, c(names(DATA1)[1:2], columns[valid]), drop = FALSE]
+      scores <- PresenceAbsence::presence.absence.accuracy(input,
+        threshold = as.vector(PresenceAbsence::optimal.thresholds(input,
+          opt.methods = "MaxSens+Spec")[-1], mode = "numeric"))
+      # PresenceAbsence folds AUC below .5; retain its other metrics and rank-based SE.
+      scores$AUC <- vapply(input[-(1:2)], function(prediction) {
+        if (length(unique(prediction)) == 1L) return(0.5)
+        .ecospat.evaluationScores(cbind(resp = obs, prediction = prediction), "auc")[1, "AUC"]
+      }, numeric(1))
+      scores <- scores[c(1, 2, 4:7, 9:12)]
+      EVAL1[valid, ] <- scores
     }
-    else {
-      threshold <- 0
-    }
-  }
-  if (sum(weights <= threshold & !is.na(weights)) > 0) {
-    warning(cat(paste("\n\n\n################################\n", 
-                      paste("The following bivariate model(s) is (are) not included for building the ESMs\n because evaluation score is smaller or equal to the given threshold of", 
-                            weighting.score, "=", threshold, ":\n", sep = " "))), 
-            print(names(weights[weights <= threshold & !is.na(weights)])))
-  }
-  weights[(weights <= threshold) | is.na(weights)] <- 0
-  if (length(models) == 1) {
-    mymodel <- mymodel[which(weights > 0)]
-    weights <- weights[which(weights > 0)]
-  }
-  test.pred <- lapply(mymodel, function(x) {
-    x <- biomod2::get_predictions(x, model.as.col = TRUE)
-    return(x)
-  })
-  test.ESM <- NULL
-  biva.st2 <- do.call(cbind, test.pred)
-  for (i in 1:length(models)) {
-    for (run in 1:(ncol(calib.lines)-1)) {
-      Model.biva.prediction <- biva.st2[, grep(paste("RUN", 
-                                                     run, "_", models[i], sep = ""), colnames(biva.st2))]
-      if(ncol(Model.biva.prediction)==0){
-        test.ESM1 <- NA
-        test.ESM <- cbind(test.ESM, test.ESM1)
-        colnames(test.ESM)[ncol(test.ESM)] <- paste("RUN", 
-                                                    run, "_", models[i], sep = "")
-        next
+    EVAL1$TSS <- EVAL1$sensitivity + EVAL1$specificity - 1
+    EVAL1$SomersD <- EVAL1$AUC * 2 - 1
+    EVAL1$Boyce <- EVAL1$MPA <- NA_real_
+    for (column in columns[valid]) {
+      if (any(obs == 1)) {
+        EVAL1$MPA[EVAL1$model == column] <- ecospat.mpa(DATA1[rows & DATA1[, 2] == 1, column])
+        EVAL1$Boyce[EVAL1$model == column] <- ecospat.boyce(DATA1[rows, column],
+          DATA1[rows & DATA1[, 2] == 1, column], PEplot = FALSE)$cor
       }
-      ModelToWeight <- paste(models[i], sub("_.*", "", 
-                                            colnames(Model.biva.prediction)), sep = ".")
-      weights2 <- weights[ModelToWeight]
-      test.ESM1 <- apply(Model.biva.prediction, 1, function(x) weighted.mean(x, 
-                                                                             weights2, na.rm = TRUE))
-      test.ESM <- cbind(test.ESM, test.ESM1)
-      colnames(test.ESM)[ncol(test.ESM)] <- paste("RUN", 
-                                                  run, "_", models[i], sep = "")
     }
-    ToKeep <- grep(paste("allRun_", 
-                         models[i], sep = ""), colnames(biva.st2),value=TRUE)
-    ## FullModel
-    Model.biva.prediction <- biva.st2[,ToKeep ]
-    ModelToWeight <- paste(models[i], sub("_.*", "", 
-                                          colnames(Model.biva.prediction)), sep = ".")
-    weights2 <- weights[ModelToWeight]
-    test.ESM1 <- apply(Model.biva.prediction, 1, function(x) weighted.mean(x, 
-                                                                           weights2, na.rm = TRUE))
-    test.ESM <- cbind(test.ESM, test.ESM1)
-    colnames(test.ESM)[ncol(test.ESM)] <- paste("Full_", models[i], sep = "")
+    EVAL1
   }
-  test.ESM <- as.data.frame(test.ESM)
-  DATA <- cbind(1:length(data@data.species), resp.var = data@data.species, 
+  DATA <- cbind(1:length(response), resp.var = response,
                 test.ESM/1000)
   DATA$resp.var[is.na(DATA$resp.var)] <- 0
   EVAL <- NULL
   for (i in 1:NbRunEval) {
     ToKeep <- grep(paste("RUN", 
                          i, "_", sep = ""),colnames(DATA))
-    DATA1 <- cbind(DATA[, 1:2], DATA[,ToKeep])
-    colnames(DATA1) = c(colnames(DATA[1:2]),colnames(DATA)[ToKeep])
-    failed <- c()
-    if (length(ToKeep) > 1) {
-      if (nrow(DATA1) %in% apply(DATA1[, 3:ncol(DATA1)], 
-                                 2, function(x) {
-                                   sum(is.na(x))
-                                 })) {
-        failed <- which(nrow(DATA1) == apply(DATA1, 2, 
-                                             function(x) {
-                                               sum(is.na(x))
-                                             }))
-        DATA1[, nrow(DATA1) == apply(DATA1, 2, function(x) {
-          sum(is.na(x))
-        })] <- 0
-      }
-    }
-    else {
-      if (nrow(DATA1) == sum(is.na(DATA1[, 3]))) {
-        failed <- paste("RUN", i, sep = "")
-        DATA1[, 3] <- 0
-      }
-    }
-    EVAL1 <- PresenceAbsence::presence.absence.accuracy(DATA1[!calib.lines[, 
-                                                                           i], ], threshold = as.vector(PresenceAbsence::optimal.thresholds(DATA1[!calib.lines[, 
-                                                                                                                                                               i], ], opt.methods = "MaxSens+Spec")[-1], mode = "numeric"))
-    EVAL1 <- EVAL1[c(1, 2, 4:7, 9:12)]
-    EVAL1$TSS <- EVAL1$sensitivity + EVAL1$specificity - 
-      1
-    if (length(ToKeep) > 1) {
-      if (length(failed)>0) {
-        EVAL1[EVAL1$model == names(failed), 2:11] <- NA
-      }
-    }else {
-      if (length(failed)>0) {
-        EVAL1[EVAL1$model == names(failed), 2:11] <- NA
-      }
-    }
-    EVAL1$SomersD <- EVAL1$AUC * 2 - 1
-    EVAL1$Boyce <- EVAL1$MPA <- NA
-    for (n in 1:nrow(EVAL1)) {
-      EVAL1$MPA[EVAL1$model == EVAL1$model[n]] <- ecospat.mpa(DATA1[!calib.lines[, 
-                                                                                 i] & DATA1[, 2] == 1, EVAL1$model[n]])
-      EVAL1$Boyce[EVAL1$model == EVAL1$model[n]] <- ecospat.boyce(DATA1[!calib.lines[, 
-                                                                                     i], EVAL1$model[n]], DATA1[!calib.lines[, i] & 
-                                                                                                                  DATA1[, 2] == 1, EVAL1$model[n]], PEplot = F)$cor
-    }
+    DATA1 <- DATA[, c(1, 2, ToKeep), drop = FALSE]
+    EVAL1 <- evaluate.run(DATA1, !calib.lines[, i])
     EVAL1$technique <- unlist(strsplit(EVAL1$model, split = "_"))[seq(2, 
                                                                       nrow(EVAL1) * 2, 2)]
     EVAL1$RUN <- paste("RUN", i, sep = "")
     EVAL <- rbind(EVAL, EVAL1)
   }
+  if (native && weighting.score != "AUC" && is.null(EVAL)) {
+    stop("No valid ensemble: no evaluable validation runs")
+  }
   if (length(models) > 1) {
+    if (native && any(!is.finite(EVAL[, weighting.score]))) {
+      warning("Undefined ", weighting.score, " algorithm evaluation scores omitted")
+      EVAL[!is.finite(EVAL[, weighting.score]), weighting.score] <- NA_real_
+    }
     weights.double <- stats::aggregate(EVAL[, weighting.score], 
                                 by = list(EVAL$technique), FUN = mean, na.rm = TRUE)
     weights.double <- weights.double[order(weights.double[, 
                                                           1]), ]
+    if (native) weights.double <- weights.double[match(models, weights.double[, 1]), , drop = FALSE]
+    if (native) {
+      invalid <- !is.finite(weights.double[, 2]) | weights.double[, 2] <= 0 |
+        weights.double[, 2] <= threshold
+      if (any(invalid)) warning("Algorithm weights excluded by the ", weighting.score,
+                               " threshold or undefined scores: ",
+                               paste(weights.double[invalid, 1], collapse = ", "))
+      weights.double[invalid, 2] <- 0
+      if (!any(weights.double[, 2] > 0)) stop("No valid ensemble: no eligible algorithm weights")
+    }
     weights.double[is.na(weights.double[,2]),2] =0
-    if (!is.null(threshold)) {
+    if (!is.null(threshold) && !native) {
       weights.double[weights.double <= threshold] <- 0
       if (sum(weights.double == 0) > 0) {
         warning(cat(paste("\n\n\n################################\n", 
@@ -856,52 +767,21 @@ ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, t
       }
     }
     for (run in 1:(ncol(calib.lines)-1)) {
-      test.ESM$EF <- apply(test.ESM[, grep(paste("RUN", 
-                                                 run, "_", sep = ""), colnames(test.ESM))], 1, 
-                           function(x) weighted.mean(x, weights.double[, 
-                                                                       2], na.rm = TRUE))
-      colnames(test.ESM)[ncol(test.ESM)] <- paste("RUN", 
-                                                  run, "_EF", sep = "")
+      columns <- paste0("RUN", run, "_", models)
+      w <- weights.double[match(models, weights.double[, 1]), 2]
+      test.ESM[[paste0("RUN", run, "_EF")]] <- apply(test.ESM[, columns, drop = FALSE], 1,
+        function(x) {
+          available <- is.finite(x) & is.finite(w) & w > 0
+          if (any(available)) weighted.mean(x[available], w[available]) else NA_real_
+        })
     }
-    DATA <- cbind(1:length(data@data.species), resp.var = data@data.species, 
+    DATA <- cbind(1:length(response), resp.var = response,
                   test.ESM/1000)
-    if ("PA.table" %in% slotNames(data)) {
-      DATA$resp.var[is.na(DATA$resp.var)] <- 0
-    }
     EVAL <- NULL
     for (i in 1:NbRunEval) {
-      DATA1 <- cbind(DATA[, 1:2], DATA[, grep(paste("RUN", 
-                                                    i, "_", sep = ""), colnames(DATA))])
-      failed <- c()
-      if (nrow(DATA1) %in% apply(as.data.frame(DATA1[, 3:ncol(DATA1)]), 
-                                 2, function(x) {
-                                   sum(is.na(x))
-                                 })) {
-        failed <- which(nrow(DATA1) == apply(DATA1, 2, 
-                                             function(x) {
-                                               sum(is.na(x))
-                                             }))
-        DATA1[, nrow(DATA1) == apply(DATA1, 2, function(x) {
-          sum(is.na(x))
-        })] <- 0
-      }
-      EVAL1 <- PresenceAbsence::presence.absence.accuracy(DATA1[!calib.lines[, 
-                                                            i], ], threshold = as.vector(PresenceAbsence::optimal.thresholds(DATA1[!calib.lines[, 
-                                                                                                                               i], ], opt.methods = "MaxSens+Spec")[-1], mode = "numeric"))
-      EVAL1 <- EVAL1[c(1, 2, 4:7, 9:12)]
-      EVAL1$TSS <- EVAL1$sensitivity + EVAL1$specificity - 1
-      if (length(failed)>0) {
-        EVAL1[EVAL1$model == names(failed), 2:11] <- NA
-      }
-      EVAL1$SomersD <- EVAL1$AUC * 2 - 1
-      EVAL1$Boyce <- EVAL1$MPA <- NA
-      for (n in 1:nrow(EVAL1)) {
-        EVAL1$MPA[EVAL1$model == EVAL1$model[n]] <- ecospat.mpa(DATA1[!calib.lines[, 
-                                                                                   i] & DATA1[, 2] == 1, EVAL1$model[n]])
-        EVAL1$Boyce[EVAL1$model == EVAL1$model[n]] <- ecospat.boyce(DATA1[!calib.lines[, 
-                                                                                       i], EVAL1$model[n]], DATA1[!calib.lines[, i] & 
-                                                                                                                    DATA1[, 2] == 1, EVAL1$model[n]], PEplot = F)$cor
-      }
+      columns <- grep(paste("RUN", i, "_", sep = ""), colnames(DATA))
+      DATA1 <- DATA[, c(1, 2, columns), drop = FALSE]
+      EVAL1 <- evaluate.run(DATA1, !calib.lines[, i])
       EVAL1$technique <- unlist(strsplit(EVAL1$model, split = "_"))[seq(2, 
                                                                         nrow(EVAL1) * 2, 2)]
       EVAL1$RUN <- paste("RUN", i, sep = "")
@@ -917,17 +797,69 @@ ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, t
   EVAL[, 2:14] <- round(EVAL[, 2:14], 3)
   EVAL[, 2] <- EVAL[, 2] * 1000
   if (length(models) > 1) {
-    output <- list(species = data@sp.name, ESM.fit = round(DATA[, 
+    output <- list(species = species, ESM.fit = round(DATA[,
                                                                 -1]), ESM.evaluations = EVAL, weights = weights, 
                    weights.EF = weights.double, failed = failed.mod)
   }
   else {
-    output <- list(species = data@sp.name, ESM.fit = round(DATA[, 
+    output <- list(species = species, ESM.fit = round(DATA[,
                                                                 -1]), ESM.evaluations = EVAL, weights = weights, 
                    failed = failed.mod)
   }
-  save(output, file = paste("ESM_EnsembleModeling..", weighting.score, 
-                            threshold, ESM.modeling.output$modeling.id, "out", sep = "."))
+  if (native) output$bivariate.evaluations <- bivariate.evaluations
+  output$pooled.evaluation <- list(status = "disabled", result = NULL,
+    reason = "Pooled evaluation explicitly disabled")
+  if (pooled.evaluation) {
+    pooling.warning <- FALSE
+    unavailable <- NULL
+    pooled <- tryCatch(withCallingHandlers(
+      ecospat.ESM.EnsembleEvaluation(ESM.modeling.output, output, EachSmallModels = FALSE),
+      warning = function(w) {
+        # Retain the evaluator's warnings, without repeating its coverage/metric diagnostics.
+        if (grepl("missing held-out predictions reduce coverage|undefined .* pooled evaluation",
+                  conditionMessage(w))) pooling.warning <<- TRUE
+      }), error = function(e) {
+        anticipated <- c(
+          "No usable held-out predictions: no observations were held out",
+          "No usable held-out predictions for the selected algorithms",
+          "No usable held-out predictions with positive finite ensemble weights")
+        if (!conditionMessage(e) %in% anticipated) stop(e)
+        unavailable <<- conditionMessage(e)
+        NULL
+      })
+    if (!is.null(pooled) && !any(is.finite(pooled$ESM.evaluations)))
+      unavailable <- "All pooled evaluation metrics are undefined"
+    if (!is.null(unavailable)) {
+      output$pooled.evaluation <- list(status = "unavailable", result = NULL, reason = unavailable)
+      warning("Automatic pooled evaluation unavailable: ", unavailable, call. = FALSE)
+    } else {
+      # Coverage includes never-held-out sites and missing held-out run predictions,
+      # even when another run provides a finite pooled value for the same site.
+      ids <- rownames(ESM.modeling.output$data$predictors)
+      if (is.null(ids)) ids <- as.character(seq_len(nrow(output$ESM.fit)))
+      membership <- as.matrix(ESM.modeling.output$calib.lines)
+      runs <- setdiff(unique(bivariate.evaluations$RUN), "Full")
+      if (!is.null(rownames(membership))) membership <- membership[ids, , drop = FALSE]
+      membership <- membership[, runs, drop = FALSE]
+      fit <- as.matrix(output$ESM.fit)
+      if (!is.null(rownames(fit))) fit <- fit[ids, , drop = FALSE]
+      incomplete <- nrow(pooled$ESM.fit) < length(ids) ||
+        any(!is.finite(pooled$ESM.fit[, -1, drop = FALSE]))
+      for (algorithm in intersect(models, rownames(pooled$ESM.evaluations))) {
+        columns <- paste0("RUN", seq_len(NbRunEval), "_", algorithm, "_ESM")
+        incomplete <- incomplete || any(!membership & !is.finite(fit[, columns, drop = FALSE]))
+      }
+      partial <- incomplete || any(!is.finite(pooled$ESM.evaluations))
+      reason <- if (partial) "Incomplete held-out coverage or undefined pooled metrics" else NULL
+      output$pooled.evaluation <- list(status = if (partial) "partial" else "computed",
+        result = pooled, reason = reason)
+      if (partial && !pooling.warning)
+        warning("Automatic pooled evaluation partial: ", reason, call. = FALSE)
+    }
+  }
+  if (!is.null(ESM.modeling.output$wd)) save(output, file = file.path(ESM.modeling.output$wd,
+    paste("ESM_EnsembleModeling..", weighting.score,
+          threshold, ESM.modeling.output$modeling.id, "out", sep = ".")))
   setwd(iniwd)
   return(output)
 }
@@ -958,7 +890,7 @@ ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, t
 #  Overcoming limitations of modelling rare species by using ensembles of small models. Methods in Ecology and Evolution, 6: 1210-1218. doi: 10.1111/2041-210X.12403
 
 ## See also
-# ecospat.ESM.Modeling; ecospat.ESM.MergeModels; ecospat.ESM.EnsembleModeling
+# ecospat.ESM.Modeling; ecospat.ESM.EnsembleModeling
 
 ecospat.ESM.EnsembleProjection <- function(
     ESM.prediction.output,
@@ -966,177 +898,155 @@ ecospat.ESM.EnsembleProjection <- function(
     chosen.models = "all"
 ) {
   
-  # ---- Extract inputs ----
   models <- ESM.prediction.output$models
   weights <- ESM.EnsembleModeling.output$weights
   weights.EF <- ESM.EnsembleModeling.output$weights.EF
-  pred.biva <- ESM.prediction.output$pred.biva
-  new.env.raster <- ESM.prediction.output$new.env.raster
-  
-  # ---- Model selection ----
-  if (chosen.models[1] != "all") {
-    if (any(!chosen.models %in% models)) {
-      stop("chosen.models must be a subset of the models used in ecospat.ESM.Modeling()")
+  provenance <- attr(ESM.prediction.output, "native.projection")
+  raster <- isTRUE(ESM.prediction.output$new.env.raster)
+  member.error <- function(id, reason) {
+    stop(sub("[.]ESM[.]BIOMOD[.]", " pair ", id), ": ", reason, call. = FALSE)
+  }
+  if (!is.numeric(weights) || is.null(names(weights)) || anyNA(names(weights)) || anyDuplicated(names(weights))) {
+    stop("Bivariate weights must have unique member identities")
+  }
+  selected <- if (!is.null(weights.EF)) as.character(weights.EF[, 1]) else
+    unique(as.character(ESM.EnsembleModeling.output$ESM.evaluations$technique))
+  if (!length(selected)) selected <- unique(sub("[.]ESM[.]BIOMOD[.].*$", "", names(weights)))
+  if (!length(chosen.models) || anyNA(chosen.models) || anyDuplicated(chosen.models)) stop("Invalid chosen.models")
+  if (chosen.models[1] == "all") {
+    if (any(!selected %in% models)) stop("Selected ensemble algorithm missing from projection metadata: ",
+                                       paste(setdiff(selected, models), collapse = ", "))
+    models <- models[models %in% selected]
+  } else {
+    if (any(!chosen.models %in% models) || any(!chosen.models %in% selected)) {
+      stop("chosen.models must be a subset of the algorithms selected by ensemble modeling and projection")
     }
     models <- chosen.models
-    
-    if (!is.null(weights.EF)) {
-      weights.EF <- weights.EF[weights.EF[,1] %in% models, , drop = FALSE]
-    }
   }
-  
-  # ---- Keep valid files only ----
-  pred.biva <- pred.biva[file.exists(pred.biva)]
-  if (length(pred.biva) == 0) {
-    warning("No valid projection files found.")
-    return(NULL)
+  if (!length(models)) stop("No selected ensemble algorithms found")
+  required <- names(weights)[is.finite(weights) & weights > 0 &
+    sub("[.]ESM[.]BIOMOD[.].*$", "", names(weights)) %in% models]
+  for (algorithm in models) if (!any(startsWith(required, paste0(algorithm, ".ESM.BIOMOD.")))) {
+    stop(algorithm, ": no positive-weight members selected for projection")
   }
-  
-  # ---- Sort for reproducibility ----
-  pred.biva <- sort(pred.biva)
-  
-  # ---- Helper: extract model ID (CRUCIAL FIX) ----
   extract_id <- function(x) {
-    sub("^.*?((GLM|GAM|RF|GBM|ANN|CTA|FDA|MARS|MAXENT|MAXNET)\\.ESM\\.BIOMOD\\.[0-9]+).*", 
-        "\\1", x)
+    sub("^.*?((GLM|GAM|RF|GBM|ANN|CTA|FDA|MARS|MAXENT|MAXNET|SRE)[.]ESM[.]BIOMOD[.][0-9]+)([.].*)?$",
+        "\\1", basename(gsub("\\\\", "/", x)), perl = TRUE)
   }
-  
-  # ---- LOAD PROJECTIONS ----
-  biva.proj <- list()
-  
+  members <- ESM.prediction.output$member.predictions
+  direct <- !is.null(members)
+  if (direct) {
+    if (!is.list(members) || is.null(names(members)) || anyNA(names(members)) ||
+        any(!nzchar(names(members))) || anyDuplicated(names(members)))
+      stop("In-memory predictions must have unique member identities")
+    ids <- sort(names(members))
+    pred.biva <- ids
+  } else {
+    pred.biva <- sort(ESM.prediction.output$pred.biva)
+    ids <- extract_id(pred.biva)
+  }
+  for (id in required) {
+    pair <- sub("^.*[.]ESM[.]BIOMOD[.]", "", id)
+    if (!is.null(ESM.prediction.output$which.biva) && !pair %in% as.character(ESM.prediction.output$which.biva)) {
+      member.error(id, "no original predictor-pair mapping in projection metadata")
+    }
+    found <- which(ids == id)
+    if (length(found) > 1L) member.error(id, "duplicate projection files")
+    if (!length(found) || (!direct && !file.exists(pred.biva[found]))) {
+      reason <- provenance$unavailable[id]
+      if (!length(reason) || is.na(reason)) reason <- if (direct) "required positive-weight in-memory prediction is missing" else
+        "required positive-weight projection file is missing"
+      member.error(id, reason)
+    }
+  }
+  # Excluded and unused members are not dependencies, even when their files are corrupt.
+  keep <- ids %in% required
+  pred.biva <- pred.biva[keep]
+  ids <- ids[keep]
+  biva.proj <- vector("list", length(pred.biva))
+  observations <- provenance$observations
+  geometry <- if (raster && !is.null(provenance$geometry)) {
+    g <- provenance$geometry
+    terra::rast(nrows = g$dim[1], ncols = g$dim[2], extent = terra::ext(g$extent), crs = g$crs)
+  }
   for (i in seq_along(pred.biva)) {
-    
-    if (!new.env.raster) {
-      
-      env <- new.env()
-      load(pred.biva[i], envir = env)
-      
-      obj <- ls(env)
-      if (length(obj) == 0) next
-      
-      aa <- as.data.frame(env[[obj[1]]])
-      
-      nameMap <- basename(pred.biva[i])
-      nameMap <- sub("^proj_", "", nameMap)
-      nameMap <- sub("\\.RData$", "", nameMap)
-      
-      colnames(aa) <- nameMap
-      biva.proj[[i]] <- aa
-      
-    } else {
-      
-      rast <- terra::rast(pred.biva[i])
-      
-      nameMap <- basename(pred.biva[i])
-      nameMap <- sub("^proj_", "", nameMap)
-      nameMap <- sub("\\.tif$", "", nameMap)
-      
-      names(rast) <- nameMap
-      biva.proj[[i]] <- rast
-    }
-  }
-  
-  if (length(biva.proj) == 0) {
-    stop("No projections could be loaded.")
-  }
-  
-  # ===============================
-  # ---- DATA FRAME CASE ----
-  # ===============================
-  if (!new.env.raster) {
-    
-    biva.st <- do.call(cbind, biva.proj)
-    pred.ESM <- list()
-    
-    for (m in models) {
-      
-      cols <- grep(m, colnames(biva.st))
-      if (length(cols) == 0) next
-      
-      Model.biva.prediction <- biva.st[, cols, drop = FALSE]
-      
-      # ---- FIX: align weights with projections ----
-      col_ids <- extract_id(colnames(Model.biva.prediction))
-      weights2 <- weights[col_ids]
-      
-      valid <- !is.na(weights2) & weights2 > 0
-      weights2 <- weights2[valid]
-      Model.biva.prediction <- Model.biva.prediction[, valid, drop = FALSE]
-      
-      if (length(weights2) == 0) {
-        warning(paste("All weights zero for model:", m))
-        next
+    tryCatch({
+      if (!raster) {
+        if (direct) {
+          object <- members[[ids[i]]]
+          if (!is.numeric(object) || !is.null(dim(object)) || is.null(names(object)))
+            stop("in-memory prediction must be a named numeric vector")
+        } else {
+          env <- new.env(parent = emptyenv())
+          objects <- load(pred.biva[i], envir = env)
+          object <- if ("map" %in% objects) env$map else if (length(objects) == 1L) env[[objects]] else
+            stop("ambiguous saved prediction objects")
+        }
+        aa <- as.data.frame(object)
+        if (ncol(aa) != 1L || !is.numeric(aa[[1]])) stop("prediction source must contain one numeric output layer")
+        if ((!is.null(provenance) && any(is.nan(aa[[1]]))) ||
+            any(!is.na(aa[[1]]) & (!is.finite(aa[[1]]) | aa[[1]] < 0 | aa[[1]] > 1000))) {
+          stop("invalid prediction values on the 0--1000 scale")
+        }
+        if (is.null(observations)) observations <- rownames(aa)
+        if (nrow(aa) != length(observations)) stop("incorrect prediction length")
+        if (anyDuplicated(rownames(aa)) || !setequal(rownames(aa), observations)) stop("invalid observation identities")
+        aa <- aa[observations, , drop = FALSE]
+        if (!is.null(provenance)) {
+          expected.missing <- observations %in% provenance$missing.rows[[ids[i]]]
+          if (!identical(is.na(aa[[1]]), expected.missing)) {
+            stop("prediction missingness differs from recorded required-predictor coverage")
+          }
+        }
+        colnames(aa) <- sub("[.]RData$", "", sub("^proj_", "", basename(pred.biva[i])))
+        biva.proj[[i]] <- aa
+      } else {
+        r <- if (direct) members[[ids[i]]] else terra::rast(pred.biva[i])
+        if (!inherits(r, "SpatRaster")) stop("in-memory prediction must be a SpatRaster")
+        if (terra::nlyr(r) != 1L) stop("prediction source must contain one raster layer")
+        if (is.null(geometry)) geometry <- terra::rast(r)
+        if (!terra::compareGeom(r, geometry, stopOnError = FALSE)) stop("incompatible raster geometry")
+        # Built-in reductions stream through files rather than materializing all cells.
+        count <- terra::global(r, "notNA")[[1]]
+        if (count > 0) {
+          lo <- terra::global(r, "min", na.rm = TRUE)[[1]]
+          hi <- terra::global(r, "max", na.rm = TRUE)[[1]]
+          if (!is.finite(lo) || !is.finite(hi) || lo < 0 || hi > 1000) stop("invalid raster predictions on the 0--1000 scale")
+        }
+        names(r) <- sub("[.]tif$", "", sub("^proj_", "", basename(pred.biva[i])))
+        biva.proj[[i]] <- r
       }
-      
-      pred.ESM[[m]] <- apply(Model.biva.prediction, 1,
-                             function(x) stats::weighted.mean(x, weights2, na.rm = TRUE))
-    }
-    
-    pred.ESM <- as.data.frame(pred.ESM)
-    
-    # ---- Final ensemble (EF) ----
-    if (length(models) > 1 && !is.null(weights.EF)) {
-      
-      weights.EF <- weights.EF[order(weights.EF[,1]), 2]
-      
-      pred.ESM$EF <- apply(pred.ESM, 1,
-                           function(x) stats::weighted.mean(x, weights.EF, na.rm = TRUE))
-    }
+    }, error = function(e) member.error(ids[i], paste0(if (direct) "cannot use in-memory prediction " else "cannot use projection file ", pred.biva[i], ": ", conditionMessage(e))))
   }
-  
-  # ===============================
-  # ---- RASTER CASE ----
-  # ===============================
-  if (new.env.raster) {
-    
-    pred_stack <- terra::rast(biva.proj)
-    pred.ESM <- list()
-    
-    for (m in models) {
-      
-      idx <- grep(m, names(pred_stack))
-      if (length(idx) == 0) next
-      
-      model_maps <- pred_stack[[idx]]
-      
-      # ---- FIX: align weights with layers ----
-      layer_ids <- extract_id(names(model_maps))
-      weights.mod <- weights[layer_ids]
-      
-      valid <- !is.na(weights.mod) & weights.mod > 0
-      weights.mod <- weights.mod[valid]
-      model_maps <- model_maps[[valid]]
-      
-      if (length(weights.mod) == 0) {
-        warning(paste("All weights zero for model:", m))
-        next
-      }
-      
-      pred.ESM[[m]] <- terra::weighted.mean(model_maps, weights.mod, na.rm = TRUE)
-    }
-    
-    pred.ESM <- terra::rast(pred.ESM)
-    
-    # ---- Final EF ensemble ----
-    if (length(models) > 1 && !is.null(weights.EF)) {
-      
-      weights.EF <- weights.EF[order(weights.EF[,1]), 2]
-      
-      valid <- weights.EF > 0
-      if (any(valid)) {
-        
-        ESM.EF <- terra::weighted.mean(
-          pred.ESM[[valid]],
-          weights.EF[valid],
-          na.rm = TRUE
-        )
-        
-        pred.ESM <- c(pred.ESM, ESM.EF)
-        names(pred.ESM)[terra::nlyr(pred.ESM)] <- "EF"
-      }
-    }
+  pred.ESM <- list()
+  if (raster) stack <- terra::rast(biva.proj) else stack <- do.call(cbind, biva.proj)
+  for (algorithm in models) {
+    columns <- which(startsWith(ids, paste0(algorithm, ".ESM.BIOMOD.")))
+    w <- weights[ids[columns]]
+    if (raster) pred.ESM[[algorithm]] <- terra::weighted.mean(stack[[columns]], w, na.rm = TRUE)
+    else pred.ESM[[algorithm]] <- apply(stack[, columns, drop = FALSE], 1, function(x) {
+      present <- is.finite(x)
+      if (any(present)) stats::weighted.mean(x[present], w[present]) else NA_real_
+    })
   }
-  
+  pred.ESM <- if (raster) terra::rast(pred.ESM) else as.data.frame(pred.ESM)
+  if (length(models) > 1L && !is.null(weights.EF)) {
+    if (anyNA(weights.EF[, 1]) || anyDuplicated(weights.EF[, 1]) || any(!models %in% weights.EF[, 1])) {
+      stop("Invalid algorithm weight identities")
+    }
+    w <- as.numeric(weights.EF[match(models, weights.EF[, 1]), 2])
+    eligible <- is.finite(w) & w > 0
+    if (!any(eligible)) stop("No positive finite algorithm weights for projection")
+    if (raster) {
+      ef <- terra::weighted.mean(pred.ESM[[which(eligible)]], w[eligible], na.rm = TRUE)
+      pred.ESM <- c(pred.ESM, ef)
+      names(pred.ESM)[terra::nlyr(pred.ESM)] <- "EF"
+    } else pred.ESM$EF <- apply(pred.ESM[, eligible, drop = FALSE], 1, function(x) {
+      present <- is.finite(x)
+      if (any(present)) stats::weighted.mean(x[present], w[eligible][present]) else NA_real_
+    })
+  }
+
   return(pred.ESM)
 }
 ############################
@@ -1186,118 +1096,15 @@ ecospat.mpa <- function(Pred, Sp.occ.xy = NULL, perc = 0.9) {
 
 
 
-### f) ecospat.ESM.MergeModels merge different ecospat.ESM.Modeling outputs
-
-
-# Description Enables to merge different ecospat.ESM.Modeling outputs which were produced e.g. on
-# different computers or on a cluster
-
-
-## FUNCTION'S ARGUMENTS ESM.modeling.output: list object of different ESM.modeling.output objects.
-
-# Details The Biomod output folders must be copied into one working directory if the output is at
-# different locations!
-
-
-## Values: modeling.id: 'character', id of modeling procedure models.: location of models output
-## models: models argument ESM_Projection: logical. TRUE if models were projected for new.env
-## pred.biva: location of the bivariate models predictions calib.lines: 'BIOMOD.stored.array',
-## calibrations and evaluation lines selected for each run NbRunEval: Number of Evaluation run
-## new.env: set of explanatory variables onto which models were projected data:
-## 'BIOMOD.formated.data' object wd: working directory which.biva: Which bivariate combinations were
-## used for modeling
-
-## Note: You should use this function only if you want to split your bivariate model runs, e.g. on a
-## clusters.
-
-## See also: ecospat.ESM.Modeling, ecospat.ESM.EnsembleModeling
-
-## Authors: Frank Breiner
-
-
-ecospat.ESM.MergeModels <- function(ESM.modeling.output) {
-  number.outputs <- length(ESM.modeling.output)
-  
-  ## tests
-  if (length(unique(sapply(ESM.modeling.output, function(x) x[3]))) != 1) {
-    stop("models of ESM.modeling.output differ")
-  }
-  if (length(unique(sapply(ESM.modeling.output, function(x) x[7]))) != 1) {
-    stop("NbRunEval of ESM.modeling.output differ")
-  }
-  if (length(unique(sapply(ESM.modeling.output, function(x) x[8]))) != 1) {
-    stop("new.env of ESM.modeling.output differ")
-  }
-  if (length(unique(sapply(ESM.modeling.output, function(x) x[9]))) != 1) {
-    stop("data of ESM.modeling.output differ")
-  }
-  # if(length(unique(sapply( ESM.modeling.output,function(x) x[2])))==1){stop('The ESM models you want
-  # to merge are all identical')}
-  combinations <- combn(colnames(ESM.modeling.output[[1]]$data@data.env.var), 2)
-  test <- unique(do.call(c, sapply(ESM.modeling.output, function(x) x[11])), MARGIN = 2)
-  # miss <-
-  # !duplicated(cbind(test,combinations),MARGIN=2)[(ncol(test)+1):(ncol(test)+ncol(combinations))]
-  if (ncol(combinations) != length(test)) {
-    warning(cat(paste("\n\n\n################################\n", "There are", ncol(combinations) -
-                        length(test), "Biva models missing for the ESM. You could run ecospat_ESM_Modeling() with which.biva = ",
-                      list(which(!1:ncol(combinations) %in% test)), " to include them.", "\n################################\n",
-                      sep = " ")))
-    warning("missing: ", print(combinations[, which(!1:ncol(combinations) %in% test)]))
-  }
-  ESM.modeling.output[[1]]$modeling.id <- do.call(c, unique(sapply(ESM.modeling.output, function(x) x[1])))
-  ESM.modeling.output[[1]]$models. <- unique(do.call(c, unique(sapply(ESM.modeling.output, function(x) x[2]))))
-  ESM.modeling.output[[1]]$pred.biva <- unique(do.call(c, unique(sapply(ESM.modeling.output, function(x) x[5]))))
-  ESM.modeling.output[[1]]$which.biva <- unique(do.call(c, unique(sapply(ESM.modeling.output, function(x) x[11]))))
-  
-  del.pred <- select.pred <- del.models <- select.models <- NULL
-  for (i in 1:length(ESM.modeling.output[[1]]$which.biva)) {
-    select.models <- c(select.models, grep(paste("ESM.BIOMOD.", ESM.modeling.output[[1]]$which.biva[i],
-                                                 ".", sep = ""), ESM.modeling.output[[1]]$models., fixed = TRUE)[1])
-    del.models <- c(del.models, grep(paste("ESM.BIOMOD.", ESM.modeling.output[[1]]$which.biva[i],
-                                           ".", sep = ""), ESM.modeling.output[[1]]$models., fixed = TRUE)[-1])
-    
-    if (length(grep(".tif", ESM.modeling.output[[1]]$pred.biva)) > 0) {
-      select.pred <- c(select.pred, grep(paste("ESM.BIOMOD.", ESM.modeling.output[[1]]$which.biva[i],
-                                               ".tif", sep = ""), ESM.modeling.output[[1]]$pred.biva)[1])
-      del.pred <- c(del.pred, grep(paste("ESM.BIOMOD.", ESM.modeling.output[[1]]$which.biva[i],
-                                         ".tif", sep = ""), ESM.modeling.output[[1]]$pred.biva)[-1])
-    }
-    if (length(grep(".RData", ESM.modeling.output[[1]]$pred.biva)) > 0) {
-      select.pred <- c(select.pred, grep(paste("ESM.BIOMOD.", ESM.modeling.output[[1]]$which.biva[i],
-                                               ".RData", sep = ""), ESM.modeling.output[[1]]$pred.biva)[1])
-      del.pred <- c(del.pred, grep(paste("ESM.BIOMOD.", ESM.modeling.output[[1]]$which.biva[i],
-                                         ".RData", sep = ""), ESM.modeling.output[[1]]$pred.biva)[-1])
-    }
-  }
-  if (length(del.models) > 0) {
-    warning(cat(paste("\n\n\n################################\n", length(del.models), "models are not considered for ESMs because they seem to be either replicates or artefacts (e.g. BIOMOD.models.out-objects which already existed before running ecospat_ESM_Modeling function but do not belong to the ESM).\n
-                      The following models were deleted:\n",
-                      sep = " ")), print(ESM.modeling.output[[1]]$models.[del.models]))
-  }
-  if (length(del.pred) > 0) {
-    warning(cat(paste("\n\n\n################################\n", length(del.pred), "predictions were deleted because they seem to be replicates:\n",
-                      sep = " ")), print(ESM.modeling.output[[1]]$pred.biva[del.pred]))
-  }
-  ESM.modeling.output[[1]]$models. <- ESM.modeling.output[[1]]$models.[select.models]
-  ESM.modeling.output[[1]]$pred.biva <- ESM.modeling.output[[1]]$pred.biva[select.pred]
-  
-  return(ESM.modeling.output[[1]])
-}
-
 ############################
 # b)  ecospat.ESM.VarContrib          get Variable contribution for each variable and method (mean across model runs)
 ############################
 
-## FUNCTION'S ARGUMENTS
-## ESM.modeling.output:   BIOMOD.formated.data object returned by BIOMOD_modeling
-## ESM_EF.output:   BIOMOD.formated.data object returned by ecospat.ESM.EnsembleModeling
-
-## Details:
-# Calculates the ratio between sum of weights of bivariate models where a focal variable was used and sum of weights of all bivariate models. This gives an indication on the proportional contribution of the variable in the final ensemble model. 
-# In the case of multiple methods (e.g., GLM, GAM...), the contributions are counted per method, and for the final ensemble model, the contributions are then weighted means of single methods (based on the weighting score as chosen in ecospat.ESM.EnsembleModeling()).
-
-## Values:
-# Returns a dataframe with contribution values (i.e., proportional contribution) by variable and model
+# Inputs are native Modeling and EnsembleModeling result lists.
+# For each algorithm, contribution is the mean pair weight for members containing
+# a predictor divided by the mean weight for members excluding it.
+# EF combines these ratios using algorithm weights.
+# See ?ecospat.ESM.VarContrib for zero-weight and missing-value rules.
 
 ## Authors:
 # Olivier Broennimann <Olivier.Broennimann@unil.ch>
@@ -1306,66 +1113,62 @@ ecospat.ESM.MergeModels <- function(ESM.modeling.output) {
 # ecospat.ESM.Modeling; ecospat.ESM.EnsembleModeling; ecospat.ESM.EnsembleProjection
 
 ecospat.ESM.VarContrib <- function(ESM.modeling.output,ESM_EF.output) {
-  
-  var<-colnames(ESM.modeling.output$data@data.env.var)
-  models<-ESM.modeling.output$models
-  contrib<-data.frame(matrix(nrow=length(var),ncol=length(models),dimnames=list(var,c(models))))
-  weights<-ESM_EF.output$weights
-  if(length(models)==1){
-    order_weights <- order(as.numeric(sub("GLM.ESM.BIOMOD.","",names(weights))))
+  if (isS4(ESM.modeling.output) || !is.list(ESM.modeling.output) ||
+      !identical(ESM.modeling.output$backend, "native") ||
+      isS4(ESM_EF.output) || !is.list(ESM_EF.output)) {
+    stop("ecospat.ESM.VarContrib requires native modeling and ensemble output lists; legacy S4/biomod2 inputs are no longer supported")
   }
-  
-  if(length(models)>1){
-    order_weights <- paste0(rep(models, ncol(combn(var,2))), ".ESM.BIOMOD.", 
-                            rep(1:ncol(combn(var,2)), each=length(models)))
+  variables <- names(ESM.modeling.output$data$predictors)
+  pairs <- ESM.modeling.output$pairs
+  if (!is.matrix(pairs) || nrow(pairs) != 2L ||
+      (ncol(pairs) && (is.null(colnames(pairs)) || anyNA(colnames(pairs)) ||
+       anyDuplicated(colnames(pairs)) || any(!nzchar(colnames(pairs))) ||
+       anyNA(pairs) || any(!pairs %in% variables) || any(pairs[1, ] == pairs[2, ])))) {
+    stop("Invalid predictor-pair identities")
   }
-  weights.reordered<-weights[order_weights]
-  
-  #contribution by technique
-  
-  cb1<-rep(combn(var,2)[1,],each=length(models))
-  cb2<-rep(combn(var,2)[2,],each=length(models))
-  
-  for (m in models){
-    for(v in var){
-      pos_models <- grep(m,names(weights.reordered))
-      pos_cb<-c(which(cb1==v),which(cb2==v))
-      pos<-intersect(pos_models,pos_cb)
-      contrib[which(var==v),which(names(contrib)==m)] <- 
-        sum(weights.reordered[pos])/(sum(weights.reordered[setdiff(pos_models,pos)]))*length(setdiff(pos_models,pos))/length(pos)
-      #<-sum(weights.reordered[pos])/(2*sum(weights.reordered[pos_models]))
+  weights <- ESM_EF.output$weights
+  if (length(weights) && (!is.numeric(weights) || is.null(names(weights)) ||
+      anyNA(names(weights)) || anyDuplicated(names(weights)))) stop("Bivariate weights must have unique model identities")
+  models <- ESM.modeling.output$models
+  algorithm.weights <- ESM_EF.output$weights.EF
+  selected <- if (!is.null(algorithm.weights)) algorithm.weights[, 1] else ESM_EF.output$ESM.evaluations$technique
+  if (!is.null(selected)) models <- models[models %in% selected]
+  if (!length(models)) stop("No selected ensemble algorithms found")
+  contrib <- as.data.frame(matrix(NA_real_, length(variables), length(models),
+    dimnames = list(variables, models)))
+  for (algorithm in models) {
+    keys <- if (ncol(pairs)) paste0(algorithm, ".ESM.BIOMOD.", colnames(pairs)) else character()
+    supplied <- if (length(weights)) startsWith(names(weights), paste0(algorithm, ".ESM.BIOMOD.")) else logical()
+    if (any(supplied & is.finite(weights) & weights > 0 & !names(weights) %in% keys)) {
+      stop("No predictor-pair mapping for ", algorithm, " weights")
     }
+    # Single-algorithm ensemble outputs have already removed excluded members.
+    present <- if (length(models) == 1L) keys %in% names(weights) else rep(TRUE, length(keys))
+    member.weights <- weights[match(keys[present], names(weights))]
+    member.pairs <- pairs[, present, drop = FALSE]
+    complete <- length(models) == 1L || ncol(pairs) == choose(length(variables), 2)
+    if (complete) for (variable in variables) {
+      contains <- colSums(member.pairs == variable) > 0
+      if (any(contains) && any(!contains)) {
+        denominator <- mean(member.weights[!contains])
+        ratio <- mean(member.weights[contains]) / denominator
+        if (is.finite(denominator) && denominator != 0 && is.finite(ratio)) contrib[variable, algorithm] <- ratio
+      }
+    }
+    undefined <- variables[!is.finite(contrib[, algorithm])]
+    if (length(undefined)) warning("Undefined contributions for ", algorithm, ": ",
+      paste(undefined, collapse = ", "), " (missing pair weights, empty comparison group or invalid denominator)")
   }
-  
-  #contributions of final ensemble model
-  if(length(models) > 1) {
-    EF <- matrixStats::rowWeightedMeans(x=data.matrix(contrib[, models]), w=ESM_EF.output$weights.EF$x, na.rm=TRUE)
-    contrib<-cbind(contrib,EF) }
-  
-  return(contrib)
+  if (length(models) > 1L) {
+    if (is.null(algorithm.weights) || anyDuplicated(algorithm.weights[, 1])) stop("Invalid algorithm weight identities")
+    w <- as.numeric(algorithm.weights[match(models, algorithm.weights[, 1]), 2])
+    contrib$EF <- matrixStats::rowWeightedMeans(as.matrix(contrib[, models, drop = FALSE]), w = w, na.rm = TRUE)
+    undefined <- !is.finite(contrib$EF)
+    if (any(undefined) && (any(!is.finite(w)) || !is.finite(sum(w)) || sum(w) == 0)) {
+      warning("Undefined EF contributions: invalid or zero total algorithm weights")
+    }
+    contrib$EF[undefined] <- NA_real_
+  }
+  contrib
 }
 
- #Function to generate the argument DataSplitTable in the function ecospat.ESM.Modeling                                                                        
-.CreatingDataSplitTable <- function(bm.format, 
-                                    NbRunEval, 
-                                    DataSplit){
-  xy <- bm.format@coord
-  resp <- bm.format@data.species
-  pres <- which(resp==1 & !is.na(resp))
-  abs <- setdiff(1:length(resp),pres)
-  calib.Lines <- matrix(FALSE, nrow = length(resp), ncol = NbRunEval)
-  if ("PA.table" %in% slotNames(bm.format)) {
-    abs <- intersect(abs,which(bm.format@PA.table[,1]))
-  }
-  
-  for(i in 1:NbRunEval){
-    calib.Lines[sample(pres,size = round(length(pres)*DataSplit/100)),i] = TRUE
-    calib.Lines[sample(abs,size = round(length(abs)*DataSplit/100)),i] = TRUE
-  }
-  calib.Lines <- cbind(calib.Lines,TRUE)
-  colnames(calib.Lines) = c(paste0("_RUN",1:NbRunEval),"_allRun")
-  if ("PA.table" %in% slotNames(bm.format)) {
-    calib.Lines[!(bm.format@PA.table[,1]),] = NA
-  }
-  return(calib.Lines)
-}

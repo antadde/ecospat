@@ -30,7 +30,13 @@ ecospat.Epred <- function(x, w = rep(1, ncol(x)), th = 0) {
   Ebin <- function(vect2bin) {
     th <- vect2bin[1]
     vec <- vect2bin[-1]
-    return(biomod2::bm_BinaryTransformation(vec, th))
+    # Preserve the legacy numeric transformation, including NA/NaN and names.
+    vec <- data.matrix(as.data.frame(vec))
+    colnames(vec) <- "data"
+    below <- vec < th
+    vec[below] <- 0
+    vec[!below] <- 1
+    return(unlist(as.data.frame(vec)))
   }
 
   if (th != 0) {
@@ -66,11 +72,6 @@ dsg <- function(data.coor, mindist) {
     }
   }
   return(z[, 3])
-}
-
-pod <- function(fit, obs, th) {
-  fitbin <- 2 * biomod2::bm_BinaryTransformation(fit, th)
-  return(length(which((fitbin + obs) == 3))/length(which(obs == 1)))
 }
 
 specificity <- function(pred, obs) {
