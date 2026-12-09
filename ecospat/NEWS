@@ -347,6 +347,21 @@ CHANGES
 
 FIXES AND SCIENTIFIC CORRECTIONS
 
+* Fixed ecospat.boyce() so that the last moving window reaches the maximum
+  suitability value, retaining the existing resolution convention. Fixed
+  classes now form a non-overlapping partition of the suitability range.
+  Consecutive duplicate P/E ratios are handled correctly, including a final
+  ratio of one. Pearson correlation now uses the returned interval midpoints.
+* ecospat.boyce() now returns an NA correlation with a warning when a
+  suitability interval contains presences but no background values, or
+  when moving windows leave background or presence values uncovered.
+  Diagnostic ratios and interval midpoints are retained. Improved input
+  validation, including finite numeric values and single-layer raster
+  inputs (excluding missing background cells), and plotting of empty
+  or undefined results.
+* Thanks to @tiemvanderdeure (#99) and @johnbaums (#112) for reports, and to
+  Tyler Smith (@plantarum) for the proposed correction and numerical
+  comparisons in PR #106, which informed the Boyce corrections.
 * Native ESM retains usable models and records individual fitting or
   prediction failures. Ensemble selection excludes unavailable Full models;
   final projection requires all selected positive-weight members.
@@ -373,6 +388,10 @@ FIXES AND SCIENTIFIC CORRECTIONS
 
 SCIENTIFIC COMPATIBILITY
 
+* Corrected Boyce scores and P/E curves may differ from earlier versions
+  even for identical model predictions. These changes can affect selection
+  and weighting of ensemble members based on Boyce scores, the resulting
+  ensemble predictions, and thresholds derived from P/E crossings.
 * Native GAM smoothing, corrected weighted GBM cross-validation and
   algorithm-specific random-number consumption can produce differences from
   historical biomod2 results. In particular, stochastic RF and GBM results
@@ -383,3 +402,6 @@ DOCUMENTATION
 * Revised all twelve ESM and CCV help pages, with updated examples and
   clearer descriptions of model fitting, evaluation, weights, contributions,
   thresholds, return values and optional file exports.
+* Revised the ecospat.boyce() help page, explaining the interpretation of
+  Boyce scores and P/E curves, moving windows and fixed classes, input
+  requirements and undefined results, with reproducible examples.

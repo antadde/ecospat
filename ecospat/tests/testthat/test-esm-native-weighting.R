@@ -189,9 +189,10 @@ test_that("undefined algorithm scores retain their identities", {
   on.exit(unlink(folder, recursive = TRUE), add = TRUE)
   response <- rep(c(0, 1), 12)
   rows <- rep(c(TRUE, FALSE), each = 12)
-  # Each member has Boyce 0.8, but their mean has an undefined Boyce score.
-  members <- matrix(c(100, 900, 100, 900, 700, 700, 700, 500, 500, 900, 500, 500,
-                      100, 100, 500, 500, 300, 700, 100, 900, 300, 500, 500, 500), 12, 2) / 1000
+  # Each member has Boyce .205. Their mean has the same suitability
+  # distribution at presences and in the background: P/E is identically 1.
+  members <- matrix(c(500, 200, 200, 200, 300, 900, 600, 900, 800, 900, 700, 500,
+                      100, 400, 400, 400, 700, 100, 400, 100, 600, 500, 700, 900), 12, 2) / 1000
   good <- matrix(rep(seq(100, 210, 10) + 600 * response[1:12], 2) / 1000, 24, 2)
   models <- list(backend = "native", models = c("RF", "GLM"), NbRunEval = 1,
     data = list(response = response, species = "undefined"),
@@ -200,16 +201,72 @@ test_that("undefined algorithm scores retain their identities", {
     predictions = list(RF.2 = matrix(rep(members[, 1], 2), 24, 2),
       RF.6 = matrix(rep(members[, 2], 2), 24, 2), GLM.2 = good, GLM.6 = good), wd = folder)
   models <- weighting.fits(models)
+  average <- rowMeans(round(members * 1000)) / 1000
+  expect_equal(average, rep(c(.3, .5, .7), each = 4))
+  expect_equal(as.numeric(table(average[response[1:12] == 1])) / 6,
+    as.numeric(table(average)) / 12)
+  score <- ecospat::ecospat.boyce(average,
+    average[response[1:12] == 1], PEplot = FALSE)
+  expect_equal(unique(score$F.ratio), 1)
+  expect_true(is.na(score$cor))
   for (algorithms in list(c("RF", "GLM"), c("GLM", "RF"))) {
     warnings <- capture_warnings(ensemble <- ecospat.ESM.EnsembleModeling(models, "Boyce", models = algorithms))
+    expect_identical(warnings, c(
+      "Undefined Boyce algorithm evaluation scores omitted",
+      "Algorithm weights excluded by the Boyce threshold or undefined scores: RF",
+      "RF: undefined boyce pooled evaluation"))
     expect_true(any(grepl("undefined scores: RF", warnings)))
     expect_equal(ensemble$weights.EF$Group.1, algorithms)
     expect_equal(ensemble$weights.EF$x[algorithms == "RF"], 0)
     expect_gt(ensemble$weights.EF$x[algorithms == "GLM"], 0)
     expect_equal(ensemble$weights[grepl("^RF", names(ensemble$weights))],
-      c(RF.ESM.BIOMOD.2 = 0.8, RF.ESM.BIOMOD.6 = 0.8))
+      c(RF.ESM.BIOMOD.2 = .205, RF.ESM.BIOMOD.6 = .205))
     expect_true(all(is.na(ensemble$ESM.evaluations$Boyce[ensemble$ESM.evaluations$technique == "RF"])))
     expect_equal(ensemble$ESM.fit$RUN1_EF_ESM, ensemble$ESM.fit$RUN1_GLM_ESM)
+    expect_true(all(is.finite(ensemble$ESM.fit$RUN1_EF_ESM)))
+  }
+})
+
+
+test_that("the restored RF mean has finite Boyce and participates in the ensemble", {
+  folder <- tempfile("ecospat-defined-algorithm-")
+  dir.create(folder)
+  on.exit(unlink(folder, recursive = TRUE), add = TRUE)
+  response <- rep(c(0, 1), 12)
+  rows <- rep(c(TRUE, FALSE), each = 12)
+  # P14B restored the high-suitability window: the RF mean has P/E levels
+  # 0, 1, 2 and independently established Boyce 1. Members retain Boyce .8.
+  members <- matrix(c(100, 900, 100, 900, 700, 700, 700, 500, 500, 900, 500, 500,
+                      100, 100, 500, 500, 300, 700, 100, 900, 300, 500, 500, 500), 12, 2) / 1000
+  good <- matrix(rep(seq(100, 210, 10) + 600 * response[1:12], 2) / 1000, 24, 2)
+  models <- list(backend = "native", models = c("RF", "GLM"), NbRunEval = 1,
+    data = list(response = response, species = "defined"),
+    calib.lines = cbind(first = rows, Full = TRUE),
+    pairs = matrix(c("x", "y", "x", "z"), 2, dimnames = list(NULL, c("2", "6"))),
+    predictions = list(RF.2 = matrix(rep(members[, 1], 2), 24, 2),
+      RF.6 = matrix(rep(members[, 2], 2), 24, 2), GLM.2 = good, GLM.6 = good), wd = folder)
+  models <- weighting.fits(models)
+  average <- rowMeans(round(members * 1000)) / 1000
+  score <- ecospat::ecospat.boyce(average,
+    average[response[1:12] == 1], PEplot = FALSE)
+  expect_equal(unique(score$F.ratio), c(0, 1, 2))
+  expect_equal(score$cor, 1)
+  expected.rf <- rep(c(100, 500, 300, 700, 500, 700,
+    400, 700, 400, 700, 500, 500), 2)
+  expected.ensemble <- round((expected.rf + good[, 1] * 1000) / 2)
+  for (algorithms in list(c("RF", "GLM"), c("GLM", "RF"))) {
+    warnings <- capture_warnings(ensemble <- ecospat.ESM.EnsembleModeling(models, "Boyce", models = algorithms))
+    expect_identical(warnings,
+      "Automatic pooled evaluation partial: Incomplete held-out coverage or undefined pooled metrics")
+    expect_equal(ensemble$weights.EF$Group.1, algorithms)
+    expect_equal(ensemble$weights.EF$x[algorithms == "RF"], 1)
+    expect_equal(ensemble$weights.EF$x[algorithms == "GLM"], 1)
+    expect_equal(ensemble$weights[grepl("^RF", names(ensemble$weights))],
+      c(RF.ESM.BIOMOD.2 = 0.8, RF.ESM.BIOMOD.6 = 0.8))
+    expect_equal(ensemble$ESM.evaluations$Boyce[
+      ensemble$ESM.evaluations$technique == "RF"], 1)
+    expect_equal(ensemble$ESM.fit$RUN1_RF_ESM, expected.rf)
+    expect_equal(ensemble$ESM.fit$RUN1_EF_ESM, expected.ensemble)
     expect_true(all(is.finite(ensemble$ESM.fit$RUN1_EF_ESM)))
   }
 })
