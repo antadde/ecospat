@@ -304,3 +304,11 @@ ecospat_4.1.4 (17.06.2026)
 FIXES
 * compatibility fixes for biomod2 4.3-4-6 to ESM functions
 * CCV functions were removed from the package
+
+Unreleased
+==========
+
+NEW FEATURES
+
+* Restored ecospat.migclim() as an optional interface to a compatible
+  standalone MigClim installation.
