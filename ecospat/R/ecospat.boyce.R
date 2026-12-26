@@ -227,10 +227,10 @@
 #' \url{https://doi.org/10.1016/j.ecolmodel.2006.05.017}.
 #' @seealso \code{\link{esm_ensemble_evaluation}},
 #' \code{\link{esm_threshold}}
-#' @examples data("ecospat.testData")
+#' @examples data("ecospat_test_data")
 #' # Stored GLM predictions illustrate evaluation without refitting a model.
-#' fit <- ecospat.testData$glm_Saxifraga_oppositifolia
-#' obs <- fit[ecospat.testData$Saxifraga_oppositifolia == 1]
+#' fit <- ecospat_test_data$glm_Saxifraga_oppositifolia
+#' obs <- fit[ecospat_test_data$Saxifraga_oppositifolia == 1]
 #'
 #' # Moving windows reveal how presence representation changes with suitability.
 #' # P/E > 1 indicates more presences than expected from this background.

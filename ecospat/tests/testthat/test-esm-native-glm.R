@@ -1,9 +1,9 @@
-data("ecospat.testNiche.inv", package = "ecospat")
-absences <- which(ecospat.testNiche.inv$species_occ == 0)
-presences <- which(ecospat.testNiche.inv$species_occ == 1)
+data("ecospat_test_niche_inv", package = "ecospat")
+absences <- which(ecospat_test_niche_inv$species_occ == 0)
+presences <- which(ecospat_test_niche_inv$species_occ == 1)
 rows <- sort(c(absences[round(seq(1, length(absences), length.out = 60))],
                presences[round(seq(1, length(presences), length.out = 30))]))
-example <- ecospat.testNiche.inv[rows, ]
+example <- ecospat_test_niche_inv[rows, ]
 glm.data <- list(response = example$species_occ,
                  predictors = example[c("aetpet", "gdd", "p")], species = "native_glm")
 glm.folds <- matrix(TRUE, nrow(example), 1, dimnames = list(rownames(example), "_RUN1"))

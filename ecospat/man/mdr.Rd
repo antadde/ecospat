@@ -48,8 +48,8 @@ The function draws an incoming route to each occurence from the closest occurren
 \examples{
 if(require("maps",quietly=TRUE)){
 
-data(ecospat.testMdr)
-data<- ecospat.testMdr
+data(ecospat_test_mdr)
+data<- ecospat_test_mdr
 intros<-order(data$date)[1:2] # rows corresponding to first introductions
 
 # plot observed situation

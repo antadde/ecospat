@@ -12,10 +12,10 @@
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
 #' @examples \donttest{
 #' library(dismo)
-#' data('ecospat.testData')
+#' data('ecospat_test_data')
 #'
 #' # data for Soldanella alpina
-#' data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#' data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #' # path to maxent.jar file
 #' path<- paste0(system.file(package="dismo"), "/java/maxent.jar")
@@ -74,7 +74,7 @@ ecospat.maxentvarimport <- function(model, dfvar, nperm) {
 #' @references Boyce, M.S.,  P.R. Vernier, S.E. Nielsen and  F.K.A. Schmiegelow. 2002. Evaluating resource selection functions. \emph{Ecol. Model.}, \bold{157}, 281-300.
 #'
 #' Marmion, M., M. Parviainen, M. Luoto, R.K. Heikkinen andW.  Thuiller. 2009. Evaluation of consensus methods in predictive species distribution modelling.  \emph{Diversity and Distributions}, \bold{15}, 59-69.
-#' @examples x <- ecospat.testData[c(92,96)]
+#' @examples x <- ecospat_test_data[c(92,96)]
 #' mean <- epred (x, w=rep(1,ncol(x)), th=0.5)
 #' @export ecospat.Epred
 ecospat.Epred <- function(x, w = rep(1, ncol(x)), th = 0) {
@@ -182,8 +182,8 @@ sensitivity <- function(pred, obs) {
 #' @details This functions generates two list, one with the calibration or training dataset and other list with the evaluation or testing dataset disaggregated with a minimum distance.
 #' @returns list("eval"=eval,"cal"=cal))
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
-#' @examples data <- ecospat.testData
-#' caleval <- caleval (data = ecospat.testData[53], xy = data[2:3], row.num = 1:nrow(data),
+#' @examples data <- ecospat_test_data
+#' caleval <- caleval (data = ecospat_test_data[53], xy = data[2:3], row.num = 1:nrow(data),
 #' nrep = 2, ratio = 0.7, disaggregate = 0.2, pseudoabs = 100, npres = 10, replace = FALSE)
 #' caleval
 #' @export ecospat.caleval
@@ -283,7 +283,7 @@ ecospat.caleval <- function(data, xy, row.num = 1:nrow(data), nrep = 1, ratio = 
 #' @param th Desired threshold of correlation between predictors.
 #' @returns Returns the number of predictors to use.
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
-#' @examples colvar <- ecospat.testData[c(4:8)]
+#' @examples colvar <- ecospat_test_data[c(4:8)]
 #' x <- cor(colvar, method="pearson")
 #' npred (x, th=0.75)
 #' @export ecospat.npred

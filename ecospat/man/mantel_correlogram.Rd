@@ -34,7 +34,7 @@ Investigate spatial autocorrelation of environmental covariables within a set of
 Requires ecodist library. Note that computation time increase tremendously when using more than 500 occurrences (n>500)
 }
 \examples{
-mantel_correlogram(dfvar=ecospat.testData[c(2:16)],colxy=1:2, n=100, colvar=3:7,
+mantel_correlogram(dfvar=ecospat_test_data[c(2:16)],colxy=1:2, n=100, colvar=3:7,
 max=1000, nclass=10, nperm=100)
 }
 \references{

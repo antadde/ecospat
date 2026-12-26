@@ -422,8 +422,13 @@ PUBLIC API
   The "Public function names in ecospat" vignette provides the
   complete correspondence table.
 
+* Adopted snake_case names for the eight example datasets, including
+  ecospat_test_data, ecospat_test_env_raster and ecospat_test_tree.
+  Both canonical and historical names load through data() and share help
+  pages. See the migration vignette for the full correspondence.
+
 DOCUMENTATION INFRASTRUCTURE
 
 * Migrated all package documentation and NAMESPACE generation
   to roxygen2, facilitating future development and maintenance.
-  Existing help topics and dataset names are preserved.
+  Historical help aliases remain available.

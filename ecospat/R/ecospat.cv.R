@@ -237,10 +237,10 @@
 #' @examples \donttest{
 #'
 #' if(require("rms",quietly=TRUE)){
-#'   data('ecospat.testData')
+#'   data('ecospat_test_data')
 #'
 #'   # data for Soldanella alpina
-#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'   data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #'   # glm model for Soldanella alpina
 #'
@@ -546,10 +546,10 @@ ecospat.cv.glm <- function(glm.obj, K = 10, cv.lim = 10, jack.knife = FALSE, ver
 #' Pearman, P.B., C.F. Randin, O. Broennimann, P. Vittoz, W.O. van der Knaap, R. Engler, G. Le Lay, N.E. Zimmermann and A. Guisan. 2008. Prediction of plant species distributions across six millennia. \emph{Ecology Letters}, \bold{11}, 357-369.
 #' @author Christophe Randin \email{christophe.randin@unibas.ch} and Antoine Guisan \email{antoine.guisan@unil.ch}
 #' @examples library(gbm)
-#' data('ecospat.testData')
+#' data('ecospat_test_data')
 #'
 #' # data for Soldanella alpina
-#' data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#' data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #' # gbm model for Soldanella alpina
 #' gbm.Solalp <- gbm::gbm(Soldanella_alpina ~ ., data = data.Solalp,
@@ -720,10 +720,10 @@ ecospat.cv.gbm <- function(gbm.obj, data.cv, K = 10, cv.lim = 10, jack.knife = F
 #' Pearman, P.B., C.F. Randin, O. Broennimann, P. Vittoz, W.O. van der Knaap, R. Engler, G. Le Lay, N.E. Zimmermann and A. Guisan. 2008. Prediction of plant species distributions across six millennia. \emph{Ecology Letters}, \bold{11}, 357-369.
 #' @author Christophe Randin \email{christophe.randin@unibas.ch} and Antoine Guisan \email{antoine.guisan@unil.ch}
 #' @examples \donttest{
-#' data('ecospat.testData')
+#' data('ecospat_test_data')
 #'
 #' # data for Soldanella alpina
-#' data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#' data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #' # maxent modelling and cross-validated predictions
 #'
@@ -904,10 +904,10 @@ ecospat.cv.me <- function(data.cv.me, name.sp, names.pred,
 #' @author Christophe Randin \email{christophe.randin@wsl.ch} and Antoine Guisan \email{antoine.guisan@unil.ch},
 #' with contributions from Antoine Adde \email{antoine.adde@unil.ch}.
 #' @examples if (requireNamespace("randomForest", quietly = TRUE)) {
-#'   data('ecospat.testData')
+#'   data('ecospat_test_data')
 #'
 #'   # data for Soldanella alpina
-#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'   data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #'   rf.Solalp <- randomForest::randomForest(x = data.Solalp[,-1], y = as.factor(data.Solalp[,1]))
 #'   rf.pred <- cv_rf(rf.Solalp, data.Solalp, K = 10, cv.lim = 10,
@@ -1055,10 +1055,10 @@ ecospat.cv.rf <- function(rf.obj, data.cv, K = 10, cv.lim = 10, jack.knife = FAL
 #' @author Christophe Randin \email{christophe.randin@unibas.ch}, Antoine Guisan \email{antoine.guisan@unil.ch} and Trevor Hastie
 #' @examples \donttest{
 #' if(require("rms",quietly=TRUE)){
-#'   data('ecospat.testData')
+#'   data('ecospat_test_data')
 #'
 #'   # data for Soldanella alpina
-#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'   data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #'   # glm model for Soldanella alpina
 #'
@@ -1174,10 +1174,10 @@ ecospat.permut.glm <- function(glm.obj, nperm, verbose = FALSE) {
 #' @author Christophe Randin \email{christophe.randin@unibas.ch}, Helene Jaccard and Nigel Gilles Yoccoz
 #' @references Randin, C.F., H. Jaccard, P. Vittoz, N.G. Yoccoz and A. Guisan. 2009. Land use improves spatial predictions of mountain plant abundance but not presence-absence. \emph{Journal of Vegetation Science}, \bold{20}, 996-1008.
 #' @examples if(require("rms",quietly=TRUE)){
-#'   data('ecospat.testData')
+#'   data('ecospat_test_data')
 #'
 #'   # data for Soldanella alpina and Achillea millefolium
-#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'   data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 #'
 #'   # glm models for Soldanella alpina
 #'

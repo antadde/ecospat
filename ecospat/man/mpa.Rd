@@ -26,9 +26,9 @@ Calculate the minimal predicted area.
 The minimal predicted area (MPA) is the minimal surface obtained by considering all pixels with predictions above a defined probability threshold (e.g. 0.7) that still encompasses 90 percent of the species` occurrences (Engler et al. 2004).
 }
 \examples{
-data(ecospat.testData)
-obs <- (ecospat.testData$glm_Saxifraga_oppositifolia
-[which(ecospat.testData$Saxifraga_oppositifolia==1)])
+data(ecospat_test_data)
+obs <- (ecospat_test_data$glm_Saxifraga_oppositifolia
+[which(ecospat_test_data$Saxifraga_oppositifolia==1)])
 
 mpa(obs)
 mpa(obs,perc=1) ## 100 percent of the presences encompassed

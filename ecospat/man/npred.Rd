@@ -21,7 +21,7 @@ Returns the number of predictors to use.
 Calculate the maximum number of predictors to include in the model with a desired correlation between predictors.
 }
 \examples{
-colvar <- ecospat.testData[c(4:8)]
+colvar <- ecospat_test_data[c(4:8)]
 x <- cor(colvar, method="pearson")
 npred (x, th=0.75)
 }

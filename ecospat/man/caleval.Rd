@@ -58,8 +58,8 @@ Generate an evaluation and calibration dataset with a desired ratio of disaggreg
 This functions generates two list, one with the calibration or training dataset and other list with the evaluation or testing dataset disaggregated with a minimum distance.
 }
 \examples{
-data <- ecospat.testData
-caleval <- caleval (data = ecospat.testData[53], xy = data[2:3], row.num = 1:nrow(data),
+data <- ecospat_test_data
+caleval <- caleval (data = ecospat_test_data[53], xy = data[2:3], row.num = 1:nrow(data),
 nrep = 2, ratio = 0.7, disaggregate = 0.2, pseudoabs = 100, npres = 10, replace = FALSE)
 caleval
 }

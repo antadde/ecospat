@@ -29,33 +29,33 @@ citation("ecospat")
 
 
 ## ----Test data for the ecospat library----------------------------------------
-data(ecospat.testData)
-names(ecospat.testData)
+data(ecospat_test_data)
+names(ecospat_test_data)
 
 
 ## ----Test data for the Niche Overlap Analysis---------------------------------
-data(ecospat.testNiche.inv)
-names(ecospat.testNiche.inv)
-data(ecospat.testNiche.nat)
-names(ecospat.testNiche.nat)
+data(ecospat_test_niche_inv)
+names(ecospat_test_niche_inv)
+data(ecospat_test_niche_nat)
+names(ecospat_test_niche_nat)
 
 
 ## ----Phylogenetic Diversity Analysis------------------------------------------
 if(requireNamespace("ape")){
-  fpath <- system.file("extdata", "ecospat.testTree.tre", package="ecospat")
-  tree<-ape::read.tree(fpath)
+  data(ecospat_test_tree)
+  tree <- ecospat_test_tree
   tree$tip.label
   plot(tree, cex=0.6)
 }
 
 
 ## ----mantel_cor---------------------------------------------------------------
-mantel_correlogram(dfvar=ecospat.testData[c(2:16)],colxy=1:2, n=100, 
+mantel_correlogram(dfvar=ecospat_test_data[c(2:16)],colxy=1:2, n=100,
                            colvar=3:7, max=1000, nclass=10, nperm=100)
 
 
 ## ----Predictor Variable Selection---------------------------------------------
-colvar <- ecospat.testData[c(4:8)]
+colvar <- ecospat_test_data[c(4:8)]
 x <- cor(colvar, method="pearson")
 npred (x, th=0.75)
 
@@ -66,7 +66,7 @@ npred (x, th=0.75)
 
 
 ## ----Climate Analogy 1--------------------------------------------------------
-x <- ecospat.testData[c(4:8)]
+x <- ecospat_test_data[c(4:8)]
 p<- x[1:90,] #A projection dataset.
 ref<- x[91:300,] # A reference dataset
 
@@ -76,7 +76,7 @@ climan(ref,p)
 
 
 ## ----MESS---------------------------------------------------------------------
-x <- ecospat.testData[c(2,3,4:8)]
+x <- ecospat_test_data[c(2,3,4:8)]
 proj<- x[1:90,] #A projection dataset.
 cal<- x[91:300,] #A calibration dataset
 mess.object<-mess_map (proj, cal, w="default")
@@ -85,9 +85,9 @@ plot_mess (mess.object, cex=1, pch=15)
 
 ## ----Phylogenetic Diversity---------------------------------------------------
 if(requireNamespace("ape")){
-  fpath <- system.file("extdata", "ecospat.testTree.tre", package="ecospat")
-  tree <- ape::read.tree(fpath)
-  data <- ecospat.testData[9:52]
+  data(ecospat_test_tree)
+  tree <- ecospat_test_tree
+  data <- ecospat_test_data[9:52]
   pd<- calculate_pd(tree, data, method = "spanning", type = "species", root = TRUE, average = FALSE, verbose = FALSE )
   plot(pd)
 }
@@ -95,8 +95,8 @@ if(requireNamespace("ape")){
 
 ## ----data for Niche Quantification--------------------------------------------
 library(ade4)
-inv <- ecospat.testNiche.inv
-nat <- ecospat.testNiche.nat
+inv <- ecospat_test_niche_inv
+nat <- ecospat_test_niche_nat
 pca.env <- ade4::dudi.pca(rbind(nat,inv)[,3:10],scannf=F,nf=2) 
 plot_contrib(contrib=pca.env$co, eigen=pca.env$eig)
 
@@ -203,7 +203,7 @@ plot_niche_dynamics(grid.clim.t.nat, grid.clim.t.inv, quant=0,
 
 
 ## ----co_occ 1-----------------------------------------------------------------
-data <- ecospat.testData[c(9:16,54:57)]
+data <- ecospat_test_data[c(9:16,54:57)]
 
 
 ## ----co_occ 2-----------------------------------------------------------------
@@ -211,20 +211,20 @@ co_occurrences (data)
 
 
 ## ----Cscore-------------------------------------------------------------------
-data<- ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+data<- ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
 nperm <- 100
 outpath <- getwd()
 c_score(data, nperm, outpath)
 
 
 ## ----cor-plot-----------------------------------------------------------------
-data <- ecospat.testData[,4:8]
+data <- ecospat_test_data[,4:8]
 cor_plot(data)
 
 
 ## ----Calibration And Evaluation Dataset---------------------------------------
-data <- ecospat.testData
-caleval <- caleval (data = ecospat.testData[53], xy = data[2:3],
+data <- ecospat_test_data
+caleval <- caleval (data = ecospat_test_data[53], xy = data[2:3],
                             row.num = 1:nrow(data), nrep = 2, ratio = 0.7,
                             disaggregate = 0.2, pseudoabs = 100, npres = 10,
                             replace = FALSE)
@@ -232,12 +232,12 @@ head(caleval)
 
 
 ## ----fit----------------------------------------------------------------------
-fit <- ecospat.testData$glm_Saxifraga_oppositifolia
+fit <- ecospat_test_data$glm_Saxifraga_oppositifolia
 
 
 ## ----obs----------------------------------------------------------------------
-obs <- ecospat.testData$glm_Saxifraga_oppositifolia[
-  which(ecospat.testData$Saxifraga_oppositifolia == 1)
+obs <- ecospat_test_data$glm_Saxifraga_oppositifolia[
+  which(ecospat_test_data$Saxifraga_oppositifolia == 1)
 ]
 
 
@@ -248,8 +248,8 @@ boyce (fit, obs, nclass = 0, window.w = "default", res = 100,
 
 
 ## ----Accuracy-----------------------------------------------------------------
-eval<-ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
-pred<-ecospat.testData[c(73:92)]
+eval<-ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+pred<-ecospat_test_data[c(73:92)]
 
 
 
@@ -259,11 +259,11 @@ CommunityEval<-community_eval (eval, pred, proba = TRUE, ntir=5,verbose = T)
 
 
 ## ----esm-data, warning=TRUE---------------------------------------------------
-data(ecospat.testNiche.inv)
+data(ecospat_test_niche_inv)
 esm_data <- list(
-  response = ecospat.testNiche.inv[, 11],
-  predictors = ecospat.testNiche.inv[, 3:7],
-  species = names(ecospat.testNiche.inv)[11]
+  response = ecospat_test_niche_inv[, 11],
+  predictors = ecospat_test_niche_inv[, 3:7],
+  species = names(ecospat_test_niche_inv)[11]
 )
 
 
@@ -315,13 +315,13 @@ head(esm_predictions / 1000)
 
 
 ## ----ccv-data, warning=TRUE---------------------------------------------------
-data(ecospat.testData)
+data(ecospat_test_data)
 set.seed(42)
-ccv_sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
-ccv_species <- ecospat.testData[ccv_sites,
+ccv_sites <- sample(seq_len(nrow(ecospat_test_data)), size = 96)
+ccv_species <- ecospat_test_data[ccv_sites,
   c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
-ccv_predictors <- ecospat.testData[ccv_sites, c("ddeg", "mind")]
-ccv_coordinates <- ecospat.testData[ccv_sites, c("long", "lat")]
+ccv_predictors <- ecospat_test_data[ccv_sites, c("ddeg", "mind")]
+ccv_coordinates <- ecospat_test_data[ccv_sites, c("long", "lat")]
 table(observed_richness = rowSums(ccv_species))
 
 
@@ -375,7 +375,7 @@ head(ccv_probabilistic$CommunityEvaluationMetrics.EvaluationSites[
 
 
 ## ----spatial pred data--------------------------------------------------------
-proba <- ecospat.testData[,73:92]
+proba <- ecospat_test_data[,73:92]
 
 
 ## ----species richness---------------------------------------------------------
@@ -388,8 +388,8 @@ head(prr)[,1:4]
 
 
 ## ----assemblage pred----------------------------------------------------------
-presence<-ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
-pred<-ecospat.testData[c(73:92)]
+presence<-ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+pred<-ecospat_test_data[c(73:92)]
 
 
 ## ----cons_Score---------------------------------------------------------------

@@ -27,7 +27,7 @@
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}. Modified by Daniel Scherrer \email{daniel.j.a.scherrer@gmail.com}
 #' @references Elith, J., M. Kearney and S. Phillips. 2010. The art of modelling range-shifting species. \emph{Methods in ecology and evolution}, \bold{1}, 330-342.
 #' @seealso \code{\link{plot_mess}}
-#' @examples x <- ecospat.testData[c(2,3,4:8)]
+#' @examples x <- ecospat_test_data[c(2,3,4:8)]
 #' proj <- x[1:90,] #A projection dataset.
 #' cal <- x[91:300,] #A calibration dataset
 #'
@@ -123,7 +123,7 @@ ecospat.mess <- function(proj, cal, w = "default") {
 #' @references Elith, J., M. Kearney and S. Phillips. 2010. The art of modelling range-shifting species. \emph{Methods in ecology and evolution}, \bold{1}, 330-342.
 #' @seealso \code{\link{mess_map}}
 #' @examples \donttest{
-#' x <- ecospat.testData[c(2,3,4:8)]
+#' x <- ecospat_test_data[c(2,3,4:8)]
 #' proj <- x[1:90,] #A projection dataset.
 #' cal <- x[91:300,] #A calibration dataset
 #'

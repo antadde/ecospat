@@ -23,8 +23,8 @@ A contingency table of observations and predicted probabilities of presence valu
 Calculates values of a series of different evaluations metrics for a model and for a given threshold value
 }
 \examples{
-Pred <- ecospat.testData$glm_Agrostis_capillaris
-Sp.occ <- ecospat.testData$Agrostis_capillaris
+Pred <- ecospat_test_data$glm_Agrostis_capillaris
+Sp.occ <- ecospat_test_data$Agrostis_capillaris
 
 meva <- meva_table (Pred, Sp.occ, 0.39)
 }

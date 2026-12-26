@@ -26,7 +26,7 @@ Implement the SESAM framework to predict community composition using a `probabil
 The SESAM framework implemented in ecospat is based on 1) probabilities of individual species presence for each site - these can be obtained for example by fitting SDMs. This step represents the application of an environmental filter to the community assembly, 2) richness predictions for each site - the richness prediction can be derived in different ways, for instance by summing probabilities from individual species presence for each site (default behaviour if 'sr' is not provided)  or by fitting direct richness models. This step represents the application of a macroecological constraint to the number of species that can coexist in the considered unit, 3) a biotic rule to decide which species potentially present in the site are retained in the final prediction to match the richness value predicted. The biotic rule applied here is called `probability ranking` rule: the community composition in each site is determined by ranking the species in decreasing order of their predicted probability of presence from SDMs up to a richness prediction.
 }
 \examples{
-proba <- ecospat.testData[,73:92]
+proba <- ecospat_test_data[,73:92]
 ppr<-sesam_prr(proba)
 head(ppr)
 # same as doing:

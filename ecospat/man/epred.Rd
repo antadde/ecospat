@@ -39,7 +39,7 @@ predictions are averaged without binarization. Missing values (\code{NA} or
 when calculating the weighted mean.
 }
 \examples{
-x <- ecospat.testData[c(92,96)]
+x <- ecospat_test_data[c(92,96)]
 mean <- epred (x, w=rep(1,ncol(x)), th=0.5)
 }
 \references{

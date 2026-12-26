@@ -24,8 +24,8 @@ niche_breadth_mean calculates the weighted mean niche breadth accross several ax
 The function calculates the weighted mean niche breadth. The weights w are rescaled so that their sum equals 1.
 }
 \examples{
-data(ecospat.testNichePOSNB)
-df<-ecospat.testNichePOSNB
+data(ecospat_test_niche_pos_nb)
+df<-ecospat_test_niche_pos_nb
 
 # 1 axes
 POSNB<-niche_breadth_position(df,colvar=c(2),colfreq = 6:17)

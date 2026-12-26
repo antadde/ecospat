@@ -108,8 +108,8 @@ test_that('GBM permutation importance, validation scores and RNG have independen
 })
 
 test_that('native GBM SDMs coexist with native ESMs using the actual sequential RNG state',{
-  data('ecospat.testNiche.inv',package='ecospat',envir=environment())
-  x<-ecospat.testNiche.inv;a<-which(x$species_occ==0);p<-which(x$species_occ==1)
+  data('ecospat_test_niche_inv',package='ecospat',envir=environment())
+  x<-ecospat_test_niche_inv;a<-which(x$species_occ==0);p<-which(x$species_occ==1)
   x<-x[sort(c(a[round(seq(1,length(a),length.out=60))],p[round(seq(1,length(p),length.out=30))])),]
   f<-list(x=setNames(x[c('aetpet','gdd','p')],c('a','b','c')),
     y=data.frame(z=rep(0:1,45),a=rep(1:0,45),rare=x$species_occ,excluded=0,row.names=rownames(x)),

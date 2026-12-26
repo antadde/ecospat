@@ -31,7 +31,7 @@ NOTE: a SES that is greater than 2 or less than -2 is statistically significant 
 }
 \examples{
 \dontrun{
-data<- ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+data<- ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
 nperm <- 10000
 outpath <- getwd()
 Cscore<-c_score(data, nperm)

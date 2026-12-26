@@ -92,7 +92,7 @@ ecospat.co_occurrences <- function (data)
 #' Stone, L. and A. Roberts, A. 1990. The checkerboard score and species distributions. \emph{Oecologia}, \bold{85}, 74-79
 #' @seealso \code{\link{co_occurrences}} and \code{\link{cons_c_score}}
 #' @examples \dontrun{
-#' data<- ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+#' data<- ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
 #' nperm <- 10000
 #' outpath <- getwd()
 #' Cscore<-c_score(data, nperm)
@@ -394,8 +394,8 @@ SpeciesCooccurrenceStats <- function(presence) {
 #'
 #'         Peres-Neto, P.R., J.D. Olden and D.A. Jackson. 2001. Environmentally constrained null models: site suitability as occupancy criterion. \emph{Oikos}, \bold{93}, 110-120.
 #' @examples \donttest{
-#' presence <- ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
-#' pred <- ecospat.testData[c(73:92)]
+#' presence <- ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+#' pred <- ecospat_test_data[c(73:92)]
 #' nperm <- 1000
 #' outpath <- getwd()
 #' cons_Cscore<-cons_c_score(presence, pred, nperm)

@@ -129,11 +129,11 @@ test_that("partial fitting failures preserve independence after partition reorde
   partition.check.pooling(models, ensemble)
 })
 
-data("ecospat.testNiche.inv", package = "ecospat")
-auto.absences <- which(ecospat.testNiche.inv$species_occ == 0)
+data("ecospat_test_niche_inv", package = "ecospat")
+auto.absences <- which(ecospat_test_niche_inv$species_occ == 0)
 auto.rows <- sort(c(auto.absences[round(seq(1, length(auto.absences), length.out = 600))],
-                    which(ecospat.testNiche.inv$species_occ == 1)))
-auto.example <- ecospat.testNiche.inv[auto.rows, ]
+                    which(ecospat_test_niche_inv$species_occ == 1)))
+auto.example <- ecospat_test_niche_inv[auto.rows, ]
 auto.data <- list(response = auto.example$species_occ,
                   predictors = auto.example[c("aetpet", "gdd", "p", "pet")], species = "automatic")
 

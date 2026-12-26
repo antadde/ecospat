@@ -28,10 +28,10 @@ The calculation is made as biomod2 "variables_importance" function. It's more or
 \examples{
 \donttest{
 library(dismo)
-data('ecospat.testData')
+data('ecospat_test_data')
 
 # data for Soldanella alpina
-data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 
 # path to maxent.jar file
 path<- paste0(system.file(package="dismo"), "/java/maxent.jar")

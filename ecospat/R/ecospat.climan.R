@@ -19,7 +19,7 @@
 #' For more information see Mesgeran et al. (2014)
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
 #' @references Mesgaran, M.B., R.D. Cousens and B.L. Webber. 2014. Here be dragons: a tool for quantifying novelty due to covariate range and correlation change when projecting species distribution models. \emph{Diversity & Distributions}, \bold{20}, 1147-1159.
-#' @examples x <- ecospat.testData[c(4:8)]
+#' @examples x <- ecospat_test_data[c(4:8)]
 #' p<- x[1:90,] #A projection dataset.
 #' ref<- x[91:300,] #A reference dataset
 #' climan(ref,p)

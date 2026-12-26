@@ -55,9 +55,9 @@ Options of type:
 }
 \examples{
 if (requireNamespace("ape", quietly = TRUE)) {
-  fpath <- system.file("extdata", "ecospat.testTree.tre", package="ecospat")
-  tree <-ape::read.tree(fpath)
-  data <- ecospat.testData[9:52]
+  data(ecospat_test_tree)
+  tree <- ecospat_test_tree
+  data <- ecospat_test_data[9:52]
 
   pd <- calculate_pd(tree, data, method = "spanning", type = "species", root = FALSE,
   average = FALSE, verbose = TRUE )

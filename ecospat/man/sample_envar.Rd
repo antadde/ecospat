@@ -51,12 +51,12 @@ The xy (lat/long) coordinates of the species occurrences are compared to those o
 }
 \examples{
 \donttest{
-data("ecospat.testNiche")
-spp <- ecospat.testNiche
+data("ecospat_test_niche")
+spp <- ecospat_test_niche
 sp1 <- spp[1:32,2:3]
 names(sp1)<-c("x","y")
 occ.sp1 <- occ_desaggregation(xy=sp1,min.dist=500)
-clim <- ecospat.testData[2:8]
+clim <- ecospat_test_data[2:8]
 
 occ_sp1 <- na.exclude(sample_envar(dfsp=occ.sp1,colspxy=1:2,colspkept=1:2,
                                             dfvar=clim,colvarxy=1:2,colvar="all",resolution=25))

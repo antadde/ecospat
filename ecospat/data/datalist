@@ -1,8 +1,16 @@
+ecospat_test_data: Test Data For The Ecospat Package
 ecospat.testData: Test Data For The Ecospat Package
-ecospat.testNiche: Test Data For The Niche Overlap Analysis
-ecospat.testTree: Test Tree For The Ecospat package
-ecospat.testNiche.inv: Test Data For The Niche Dynamics Analysis In The Invaded Range Of A Hypothetical Species
-ecospat.testNiche.nat: Test Data For The Niche Dynamics Analysis In The Native Range Of A Hypothetical Species
+ecospat_test_env_raster: Test Data For niche.projGeo analyses
+ecospat.testEnvRaster: Test Data For niche.projGeo analyses
+ecospat_test_mdr: Test Data For The Minimum Dispersal Routes Analysis
 ecospat.testMdr: Test Data For The Minimum Dispersal Routes Analysis
-ecospat.testEnv: Test Data For niche.projGeo analyses
+ecospat_test_niche: Test Data For The Niche Overlap Analysis
+ecospat.testNiche: Test Data For The Niche Overlap Analysis
+ecospat_test_niche_inv: Test Data For The Niche Dynamics Analysis In The Invaded Range Of A Hypothetical Species
+ecospat.testNiche.inv: Test Data For The Niche Dynamics Analysis In The Invaded Range Of A Hypothetical Species
+ecospat_test_niche_nat: Test Data For The Niche Dynamics Analysis In The Native Range Of A Hypothetical Species
+ecospat.testNiche.nat: Test Data For The Niche Dynamics Analysis In The Native Range Of A Hypothetical Species
+ecospat_test_niche_pos_nb: Test Data For niche position and breadth analyses
 ecospat.testNichePOSNB: Test Data For niche position and breadth analyses
+ecospat_test_tree: Test Tree For The Ecospat package
+ecospat.testTree: Test Tree For The Ecospat package

@@ -263,9 +263,9 @@
 #' \code{\link[ecospat]{esm_threshold}},\code{\link[ecospat]{esm_var_contrib}},
 #' \code{\link[ecospat]{esm_response_plot}}
 #' @examples # Species occurrence data and three environmental predictors.
-#' data("ecospat.testNiche.inv", package = "ecospat")
+#' data("ecospat_test_niche_inv", package = "ecospat")
 #' predictor_names <- c("aetpet", "gdd", "p")
-#' observations <- ecospat.testNiche.inv
+#' observations <- ecospat_test_niche_inv
 #' observations <- observations[complete.cases(observations[,
 #'   c("x", "y", "species_occ", predictor_names)]), ]
 #' species_data <- list(response = as.numeric(observations$species_occ),
@@ -1693,9 +1693,9 @@ ecospat.ESM.EnsembleProjection <- function(
 #' @returns Returns the minimal predicted area.
 #' @author Frank Breiner \email{frank.breiner@wsl.ch} with the contribution of Flavien Collart
 #' @references Engler, R., A. Guisan and L. Rechsteiner. 2004. An improved approach for predicting the distribution of rare and endangered species from occurrence and pseudo-absence data. \emph{Journal of Applied Ecology}, \bold{41}, 263-274.
-#' @examples data(ecospat.testData)
-#' obs <- (ecospat.testData$glm_Saxifraga_oppositifolia
-#' [which(ecospat.testData$Saxifraga_oppositifolia==1)])
+#' @examples data(ecospat_test_data)
+#' obs <- (ecospat_test_data$glm_Saxifraga_oppositifolia
+#' [which(ecospat_test_data$Saxifraga_oppositifolia==1)])
 #'
 #' mpa(obs)
 #' mpa(obs,perc=1) ## 100 percent of the presences encompassed

@@ -1,9 +1,9 @@
 test_that("native raster members and ensembles match tabular and legacy predictions", {
-  data("ecospat.testNiche.inv", package = "ecospat")
-  absences <- which(ecospat.testNiche.inv$species_occ == 0)
+  data("ecospat_test_niche_inv", package = "ecospat")
+  absences <- which(ecospat_test_niche_inv$species_occ == 0)
   rows <- sort(c(absences[round(seq(1, length(absences), length.out = 600))],
-                 which(ecospat.testNiche.inv$species_occ == 1)))
-  example <- ecospat.testNiche.inv[rows, ]
+                 which(ecospat_test_niche_inv$species_occ == 1)))
+  example <- ecospat_test_niche_inv[rows, ]
   input <- list(response = example$species_occ,
     predictors = example[c("aetpet", "gdd", "p", "pet")], species = "raster")
   folder <- tempfile("ecospat-raster-")

@@ -49,11 +49,12 @@
 #' library(ade4)
 #' library(terra)
 #'
-#' data("ecospat.testNiche")
-#' spp <- ecospat.testNiche
+#' data("ecospat_test_niche")
+#' spp <- ecospat_test_niche
 #' xy.sp1<-as.matrix(subset(spp,species=="sp1")[2:3]) #Bromus_erectus
 #'
-#' env<-terra::rast(system.file("extdata","ecospat.testEnv.tif",package="ecospat"))
+#' data(ecospat_test_env_raster)
+#' env <- terra::unwrap(ecospat_test_env_raster)
 #' #plot(env)
 #'
 #' env.sp1<-terra::extract(env,xy.sp1)
@@ -147,12 +148,13 @@ ecospat.niche.zProjGeo <- function(z,zproj=NULL,env,cor=FALSE){
 #' library(ade4)
 #' library(terra)
 #'
-#' data(ecospat.testNiche)
-#' spp <- ecospat.testNiche
+#' data(ecospat_test_niche)
+#' spp <- ecospat_test_niche
 #' xy.sp1 <- as.matrix(subset(spp, species=="sp1")[2:3]) #Bromus_erectus
 #' xy.sp2 <- as.matrix(subset(spp, species=="sp4")[2:3]) #Pritzelago_alpina
 #'
-#' env<-terra::rast(system.file("extdata","ecospat.testEnv.tif",package="ecospat"))
+#' data(ecospat_test_env_raster)
+#' env <- terra::unwrap(ecospat_test_env_raster)
 #'
 #' env.sp1 <- terra::extract(env, xy.sp1)
 #' env.sp2 <- terra::extract(env, xy.sp2)

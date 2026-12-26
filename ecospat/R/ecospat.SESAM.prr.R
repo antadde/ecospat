@@ -41,7 +41,7 @@
 #' @references D`Amen, M., A. Dubuis, R.F. Fernandes, J. Pottier, L. Pellissier and A. Guisan. 2015. Using species richness and functional traits predictions to constrain assemblage predictions from stacked species distribution models. \emph{J. Biogeogr.}, \bold{42}, 1255-1266.
 #'
 #' Guisan, A. and C. Rahbek. 2011. SESAM - a new framework integrating macroecological and species distribution models for predicting spatio-temporal patterns of species assemblages. \emph{J. Biogeogr.}, \bold{38}, 1433-1444.
-#' @examples proba <- ecospat.testData[,73:92]
+#' @examples proba <- ecospat_test_data[,73:92]
 #' ppr<-sesam_prr(proba)
 #' head(ppr)
 #' # same as doing:

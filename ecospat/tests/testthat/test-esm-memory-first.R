@@ -6,12 +6,12 @@ test_that("default native ESM workflow is memory-first and survives session read
   on.exit({setwd(oldwd); unlink(work, recursive = TRUE)}, add = TRUE)
   before <- list.files(work, all.files = TRUE)
   temporary <- list.files(tempdir(), pattern = "^ecospat-(native|response)-")
-  data("ecospat.testNiche.inv", package = "ecospat")
-  y <- ecospat.testNiche.inv$species_occ
+  data("ecospat_test_niche_inv", package = "ecospat")
+  y <- ecospat_test_niche_inv$species_occ
   rows <- c(which(y == 0)[seq(1, sum(y == 0), length.out = 60)],
             which(y == 1)[seq(1, sum(y == 1), length.out = 30)])
   input <- list(response = y[rows],
-    predictors = ecospat.testNiche.inv[rows, c("aetpet", "gdd", "p")], species = "memory")
+    predictors = ecospat_test_niche_inv[rows, c("aetpet", "gdd", "p")], species = "memory")
   set.seed(4812)
   m <- ecospat.ESM.Modeling(input, models = c("GLM", "GAM", "RF", "GBM"),
     weighting.score = "AUC", NbRunEval = 1, DataSplit = 70, which.biva = c(2L, 1L))

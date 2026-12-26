@@ -146,8 +146,8 @@ test_that('small samples and explicit GAM nonconvergence are reported', {
 })
 
 test_that('native GAM SDMs coexist with native ESM without altering ESM random state', {
-  data('ecospat.testNiche.inv', package='ecospat', envir=environment())
-  x <- ecospat.testNiche.inv
+  data('ecospat_test_niche_inv', package='ecospat', envir=environment())
+  x <- ecospat_test_niche_inv
   a <- which(x$species_occ == 0); p <- which(x$species_occ == 1)
   x <- x[sort(c(a[round(seq(1,length(a),length.out=60))],p[round(seq(1,length(p),length.out=30))])),]
   f <- list(x=setNames(x[c('aetpet','gdd','p')],c('a','b','c')),
@@ -202,8 +202,8 @@ test_that('small calibration samples and unsupported GAM options are explicit', 
 # Historical biomod2 4.2-6-2 / mgcv 1.9-4 reference. Only numerical
 # arrays are recorded; no fitted GAM objects are persisted.
 test_that('historical GAM formula artifact is distinguished from genuine smooths', {
-  data('ecospat.testNiche.inv', package='ecospat',envir=environment())
-  x<-ecospat.testNiche.inv; a<-which(x$species_occ==0);p<-which(x$species_occ==1)
+  data('ecospat_test_niche_inv', package='ecospat',envir=environment())
+  x<-ecospat_test_niche_inv; a<-which(x$species_occ==0);p<-which(x$species_occ==1)
   x<-x[sort(c(a[round(seq(1,length(a),length.out=60))],p[round(seq(1,length(p),length.out=30))])),]
   folds<-matrix(TRUE,90,2)
   for(v in 0:1){s<-which(x$species_occ==v);folds[s[seq(2,length(s),3)],1]<-FALSE;folds[s[seq(1,length(s),4)],2]<-FALSE}

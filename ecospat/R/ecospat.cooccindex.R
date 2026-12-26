@@ -12,7 +12,7 @@
 #'
 #' Guisan, A. and N. Zimmermann. 2000. Predictive habitat distribution models in ecology. \emph{Ecological Modelling}, \bold{135}:147-186
 #' @examples \donttest{
-#' matrix <- ecospat.testData[c(9:16,54:57)]
+#' matrix <- ecospat_test_data[c(9:16,54:57)]
 #' co_occurrences (data=matrix)
 #' }
 #' @export ecospat.co_occurrences

@@ -25,9 +25,9 @@ of freedom used (similar to the adjusted-R2 in the case of Least-Square regressi
  (see guisan and Zimmermann 2000 for details on its calculation).
 }
 \examples{
-data(ecospat.testData)
+data(ecospat_test_data)
 glm.obj<-glm(Achillea_millefolium~ddeg+mind+srad+slp+topo,
-family = binomial, data=ecospat.testData)
+family = binomial, data=ecospat_test_data)
 
 adj_d2_glm(glm.obj)
 }

@@ -47,8 +47,8 @@ A dataframe of random absences.
 Randomly sample pseudoabsences from an environmental dataframe covering the study area.
 }
 \examples{
-glob <- ecospat.testData[2:8]
-presence <- ecospat.testData[c(2:3,9)]
+glob <- ecospat_test_data[2:8]
+presence <- ecospat_test_data[c(2:3,9)]
 presence <- presence[presence[,3]==1,1:2]
 rand_pseudoabsences (nbabsences=10, glob=glob, colxyglob=1:2, colvar = "all",
 presence= presence, colxypresence=1:2, mindist=20)

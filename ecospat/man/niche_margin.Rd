@@ -53,10 +53,10 @@ The bootstrap estimation of the margin allows representing the uncertainty aroun
 library(ade4)
 library(terra)
 
-data(ecospat.testData)
+data(ecospat_test_data)
 
-sp1 <- ecospat.testData[ecospat.testData$Bromus_erectus == 1, 1:8] # species occurences
-clim <- ecospat.testData[4:8] # environment of the study area
+sp1 <- ecospat_test_data[ecospat_test_data$Bromus_erectus == 1, 1:8] # species occurences
+clim <- ecospat_test_data[4:8] # environment of the study area
 
 #################################### PCA-ENVIRONMENT ##################################
 library(ade4)

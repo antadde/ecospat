@@ -21,9 +21,9 @@ Return values for TSS for 99 thresholds at 0.01 increments.
 Calculates values for True skill statistic (TSS) along different thresholds, considering this time 0.01 increments (i.e. 99 thresholds).
 }
 \examples{
-data(ecospat.testData)
-Pred <- ecospat.testData$glm_Agrostis_capillaris
-Sp.occ <- ecospat.testData$Agrostis_capillaris
+data(ecospat_test_data)
+Pred <- ecospat_test_data$glm_Agrostis_capillaris
+Sp.occ <- ecospat_test_data$Agrostis_capillaris
 TSS100 <- max_tss(Pred, Sp.occ)
 }
 \references{

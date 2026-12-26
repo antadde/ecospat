@@ -39,10 +39,10 @@ This function takes a calibrated GLM object with a binomial error distribution a
 \donttest{
 
 if(require("rms",quietly=TRUE)){
-  data('ecospat.testData')
+  data('ecospat_test_data')
 
   # data for Soldanella alpina
-  data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+  data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 
   # glm model for Soldanella alpina
 

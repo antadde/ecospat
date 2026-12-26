@@ -22,8 +22,8 @@ Calculates values for Cohen's Kappa along different thresholds, considering this
 }
 \examples{
 \donttest{
-Pred <- ecospat.testData$glm_Agrostis_capillaris
-Sp.occ <- ecospat.testData$Agrostis_capillaris
+Pred <- ecospat_test_data$glm_Agrostis_capillaris
+Sp.occ <- ecospat_test_data$Agrostis_capillaris
 kappa100 <- max_kappa(Pred, Sp.occ)
    }
 }

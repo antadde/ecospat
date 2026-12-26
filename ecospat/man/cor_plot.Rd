@@ -22,7 +22,7 @@ A scatter plot of matrices, with bivariate scatter plots below the diagonal, his
 Adapted from the pairs help page. Uses panel.cor, and panel.hist, all taken from the help pages for pairs. It is a simplifies version of \code{ pairs.panels}() function of the package \code{psych}.
 }
 \examples{
-data <- ecospat.testData[,4:8]
+data <- ecospat_test_data[,4:8]
 cor_plot(data)
 }
 \author{

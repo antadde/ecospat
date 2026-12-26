@@ -107,8 +107,8 @@ test_that('native SDM GLM rejects unsupported settings and keeps failed slots mi
 })
 
 test_that('hybrid native SDM GLM preserves ESM inputs, identities and caller RNG', {
-  data('ecospat.testNiche.inv', package = 'ecospat', envir = environment())
-  x <- ecospat.testNiche.inv
+  data('ecospat_test_niche_inv', package = 'ecospat', envir = environment())
+  x <- ecospat_test_niche_inv
   a <- which(x$species_occ == 0); p <- which(x$species_occ == 1)
   x <- x[sort(c(a[round(seq(1, length(a), length.out = 60))],
     p[round(seq(1, length(p), length.out = 30))])), ]
@@ -177,8 +177,8 @@ test_that('single SDM species and one run retain all CCV dimensions', {
 # Recorded from real biomod2 4.2-6-2 bigboss GLM fits (not the failing
 # single-algorithm ensemble wrapper), using its saved historical R library.
 test_that('native full GLM matches the historical effective model reference', {
-  data('ecospat.testNiche.inv', package = 'ecospat', envir = environment())
-  x <- ecospat.testNiche.inv
+  data('ecospat_test_niche_inv', package = 'ecospat', envir = environment())
+  x <- ecospat_test_niche_inv
   a <- which(x$species_occ == 0); p <- which(x$species_occ == 1)
   x <- x[sort(c(a[round(seq(1, length(a), length.out = 60))],
     p[round(seq(1, length(p), length.out = 30))])), ]

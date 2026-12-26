@@ -1,6 +1,6 @@
 ccv.hybrid.fixture <- function() {
-  data("ecospat.testNiche.inv", package = "ecospat", envir = environment())
-  x <- ecospat.testNiche.inv
+  data("ecospat_test_niche_inv", package = "ecospat", envir = environment())
+  x <- ecospat_test_niche_inv
   a <- which(x$species_occ == 0); p <- which(x$species_occ == 1)
   rows <- sort(c(a[round(seq(1, length(a), length.out = 60))], p[round(seq(1, length(p), length.out = 30))]))
   x <- x[rows, ]

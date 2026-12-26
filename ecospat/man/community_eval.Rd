@@ -52,9 +52,9 @@ This function calculates several indices of accuracy of community predictions ba
 \examples{
 \donttest{
 
-data(ecospat.testData)
-eval <- ecospat.testData[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
-pred <- ecospat.testData[c(73:92)]
+data(ecospat_test_data)
+eval <- ecospat_test_data[c(53,62,58,70,61,66,65,71,69,43,63,56,68,57,55,60,54,67,59,64)]
+pred <- ecospat_test_data[c(73:92)]
 
 community_eval (eval, pred, proba=TRUE, ntir=10)
 }

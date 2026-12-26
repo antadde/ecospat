@@ -33,11 +33,12 @@ extracts the occurrence density of z and project them in geography. If zproj=NUL
 library(ade4)
 library(terra)
 
-data("ecospat.testNiche")
-spp <- ecospat.testNiche
+data("ecospat_test_niche")
+spp <- ecospat_test_niche
 xy.sp1<-as.matrix(subset(spp,species=="sp1")[2:3]) #Bromus_erectus
 
-env<-terra::rast(system.file("extdata","ecospat.testEnv.tif",package="ecospat"))
+data(ecospat_test_env_raster)
+env <- terra::unwrap(ecospat_test_env_raster)
 #plot(env)
 
 env.sp1<-terra::extract(env,xy.sp1)

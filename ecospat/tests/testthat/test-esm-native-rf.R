@@ -1,9 +1,9 @@
 test_that("native RF and mixed ensembles retain reproducibility and selection", {
-  data("ecospat.testNiche.inv", package = "ecospat")
-  absences <- which(ecospat.testNiche.inv$species_occ == 0)
+  data("ecospat_test_niche_inv", package = "ecospat")
+  absences <- which(ecospat_test_niche_inv$species_occ == 0)
   rows <- sort(c(absences[round(seq(1, length(absences), length.out = 600))],
-                 which(ecospat.testNiche.inv$species_occ == 1)))
-  example <- ecospat.testNiche.inv[rows, ]
+                 which(ecospat_test_niche_inv$species_occ == 1)))
+  example <- ecospat_test_niche_inv[rows, ]
   data <- list(response = example$species_occ,
                predictors = example[c("aetpet", "gdd", "p", "pet")], species = "native_rf")
   folds <- matrix(TRUE, nrow(example), 2, dimnames = list(NULL, c("fold_b", "fold_a")))
@@ -49,9 +49,9 @@ test_that("native RF and mixed ensembles retain reproducibility and selection", 
 })
 
 test_that("native RF preserves supplied sampling weights and non-first pair identities", {
-  data("ecospat.testNiche.inv", package = "ecospat")
-  example <- ecospat.testNiche.inv[c(which(ecospat.testNiche.inv$species_occ == 0)[1:60],
-                                    which(ecospat.testNiche.inv$species_occ == 1)[1:30]), ]
+  data("ecospat_test_niche_inv", package = "ecospat")
+  example <- ecospat_test_niche_inv[c(which(ecospat_test_niche_inv$species_occ == 0)[1:60],
+                                    which(ecospat_test_niche_inv$species_occ == 1)[1:30]), ]
   data <- list(response = example$species_occ,
                predictors = example[c("aetpet", "gdd", "p", "pet")], species = "rf_weights")
   folds <- matrix(TRUE, nrow(example), 1, dimnames = list(NULL, "calibration"))

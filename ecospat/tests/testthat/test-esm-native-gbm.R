@@ -1,8 +1,8 @@
-data("ecospat.testNiche.inv", package = "ecospat")
-gbm.absences <- which(ecospat.testNiche.inv$species_occ == 0)
+data("ecospat_test_niche_inv", package = "ecospat")
+gbm.absences <- which(ecospat_test_niche_inv$species_occ == 0)
 gbm.rows <- sort(c(gbm.absences[round(seq(1, length(gbm.absences), length.out = 600))],
-                   which(ecospat.testNiche.inv$species_occ == 1)))
-gbm.example <- ecospat.testNiche.inv[gbm.rows, ]
+                   which(ecospat_test_niche_inv$species_occ == 1)))
+gbm.example <- ecospat_test_niche_inv[gbm.rows, ]
 gbm.data <- list(response = gbm.example$species_occ,
                  predictors = gbm.example[c("aetpet", "gdd", "p", "pet")], species = "native_gbm")
 gbm.folds <- matrix(TRUE, nrow(gbm.example), 2, dimnames = list(NULL, c("fold_b", "fold_a")))

@@ -27,7 +27,7 @@ This function will desaggregate the original number of occurrences, according to
 }
 \examples{
 \donttest{
-spp <- ecospat.testNiche
+spp <- ecospat_test_niche
 colnames(spp)[2:3] <- c('x','y')
 sp1 <- spp[1:32,2:3]
 

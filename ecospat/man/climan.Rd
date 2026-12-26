@@ -22,7 +22,7 @@ For more information see Mesgeran et al. (2014)
 Assess climate analogy between a projection extent (p) and a reference extent (ref, used in general as the background to calibrate SDMs)
 }
 \examples{
-x <- ecospat.testData[c(4:8)]
+x <- ecospat_test_data[c(4:8)]
 p<- x[1:90,] #A projection dataset.
 ref<- x[91:300,] #A reference dataset
 climan(ref,p)

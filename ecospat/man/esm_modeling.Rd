@@ -232,9 +232,9 @@ save the result explicitly with \code{saveRDS} for use in a later session.
 
 \examples{
 # Species occurrence data and three environmental predictors.
-data("ecospat.testNiche.inv", package = "ecospat")
+data("ecospat_test_niche_inv", package = "ecospat")
 predictor_names <- c("aetpet", "gdd", "p")
-observations <- ecospat.testNiche.inv
+observations <- ecospat_test_niche_inv
 observations <- observations[complete.cases(observations[,
   c("x", "y", "species_occ", predictor_names)]), ]
 species_data <- list(response = as.numeric(observations$species_occ),

@@ -1,10 +1,10 @@
 ccv.algorithms.fixture <- function() {
-  data("ecospat.testNiche.inv", package = "ecospat", envir = environment())
-  absent <- which(ecospat.testNiche.inv$species_occ == 0)
-  present <- which(ecospat.testNiche.inv$species_occ == 1)
+  data("ecospat_test_niche_inv", package = "ecospat", envir = environment())
+  absent <- which(ecospat_test_niche_inv$species_occ == 0)
+  present <- which(ecospat_test_niche_inv$species_occ == 1)
   rows <- sort(c(absent[round(seq(1, length(absent), length.out = 60))],
     present[round(seq(1, length(present), length.out = 30))]))
-  x <- ecospat.testNiche.inv[rows, ]
+  x <- ecospat_test_niche_inv[rows, ]
   y <- data.frame(species.z = x$species_occ, species.a = 1 - x$species_occ,
     row.names = rownames(x))
   folds <- matrix(TRUE, nrow(x), 2,
@@ -256,12 +256,12 @@ test_that("native CCV propagates wholly unavailable fitting without substitution
 })
 
 test_that("CCV ALL GLM agrees with direct native ESM across species and runs", {
-  data("ecospat.testNiche.inv", package = "ecospat", envir = environment())
-  absent <- which(ecospat.testNiche.inv$species_occ == 0)
-  present <- which(ecospat.testNiche.inv$species_occ == 1)
+  data("ecospat_test_niche_inv", package = "ecospat", envir = environment())
+  absent <- which(ecospat_test_niche_inv$species_occ == 0)
+  present <- which(ecospat_test_niche_inv$species_occ == 1)
   rows <- sort(c(absent[round(seq(1, length(absent), length.out = 60))],
                  present[round(seq(1, length(present), length.out = 30))]))
-  example <- ecospat.testNiche.inv[rows, ]
+  example <- ecospat_test_niche_inv[rows, ]
   predictors <- example[c("aetpet", "gdd", "p")]
   species <- data.frame(species.z = example$species_occ,
     species.a = 1 - example$species_occ, row.names = rownames(example))

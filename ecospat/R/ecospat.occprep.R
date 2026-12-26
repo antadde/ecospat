@@ -29,7 +29,7 @@
 #'
 #' with contributions of Olivier Broennimann \email{olivier.broennimann@unil.ch}
 #' @examples \donttest{
-#' spp <- ecospat.testNiche
+#' spp <- ecospat_test_niche
 #' colnames(spp)[2:3] <- c('x','y')
 #' sp1 <- spp[1:32,2:3]
 #'
@@ -156,12 +156,12 @@ ecospat.occ.desaggregation <- function(xy, min.dist,by=NULL){
 #' @returns A Dataframe with the same rows as dfsp, with environmental values from dfvar in column.
 #' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
 #' @examples \donttest{
-#' data("ecospat.testNiche")
-#' spp <- ecospat.testNiche
+#' data("ecospat_test_niche")
+#' spp <- ecospat_test_niche
 #' sp1 <- spp[1:32,2:3]
 #' names(sp1)<-c("x","y")
 #' occ.sp1 <- occ_desaggregation(xy=sp1,min.dist=500)
-#' clim <- ecospat.testData[2:8]
+#' clim <- ecospat_test_data[2:8]
 #'
 #' occ_sp1 <- na.exclude(sample_envar(dfsp=occ.sp1,colspxy=1:2,colspkept=1:2,
 #'                                             dfvar=clim,colvarxy=1:2,colvar="all",resolution=25))
@@ -247,7 +247,7 @@ ecospat.sample.envar <- function(dfsp, colspxy, colspkept = "xy", dfvar, colvarx
 #' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
 #' @references Legendre, P. and M.J. Fortin. 1989. Spatial pattern and ecological analysis. \emph{Vegetatio}, \bold{80}, 107-138.
 #' @seealso \code{\link[ecodist]{mgram}}
-#' @examples mantel_correlogram(dfvar=ecospat.testData[c(2:16)],colxy=1:2, n=100, colvar=3:7,
+#' @examples mantel_correlogram(dfvar=ecospat_test_data[c(2:16)],colxy=1:2, n=100, colvar=3:7,
 #' max=1000, nclass=10, nperm=100)
 #' @export ecospat.mantel.correlogram
 ecospat.mantel.correlogram <- function(dfvar, colxy, n, colvar, max, nclass, nperm) {
@@ -311,8 +311,8 @@ ecospat.mantel.correlogram <- function(dfvar, colxy, n, colvar, max, nclass, npe
 #' @param mindist The minimum distance from presences within wich pseudoabsences should not be drawn (buffer distance around presences).
 #' @returns A dataframe of random absences.
 #' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
-#' @examples glob <- ecospat.testData[2:8]
-#' presence <- ecospat.testData[c(2:3,9)]
+#' @examples glob <- ecospat_test_data[2:8]
+#' presence <- ecospat_test_data[c(2:3,9)]
 #' presence <- presence[presence[,3]==1,1:2]
 #' rand_pseudoabsences (nbabsences=10, glob=glob, colxyglob=1:2, colvar = "all",
 #' presence= presence, colxypresence=1:2, mindist=20)

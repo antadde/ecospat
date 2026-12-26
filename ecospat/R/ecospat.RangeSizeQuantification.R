@@ -108,12 +108,13 @@
 #' library(dismo)
 #'
 #' # coordinates of the plots
-#' xy <- as.matrix(ecospat.testData[,2:3])
+#' xy <- as.matrix(ecospat_test_data[,2:3])
 #'
 #' # environmental data
-#' predictors <- terra::rast(system.file("extdata","ecospat.testEnv.tif",package="ecospat"))
+#' data(ecospat_test_env_raster)
+#' predictors <- terra::unwrap(ecospat_test_env_raster)
 #' env <- terra::extract(predictors,xy)
-#' spData <- cbind.data.frame(occ=ecospat.testData$Veronica_alpina,env)
+#' spData <- cbind.data.frame(occ=ecospat_test_data$Veronica_alpina,env)
 #' mod <- glm(occ~ddeg0+I(ddeg0^2)+srad68+I(srad68^2),data=spData,family = binomial())
 #'
 #' # predict to entire dataset
@@ -392,12 +393,13 @@ ecospat.rangesize <- function(bin.map = NULL,
 #' library(dismo)
 #'
 #' # coordinates of the plots
-#' xy <- as.matrix(ecospat.testData[,2:3])
+#' xy <- as.matrix(ecospat_test_data[,2:3])
 #'
 #' # environmental data
-#' predictors <- terra::rast(system.file("extdata","ecospat.testEnv.tif",package="ecospat"))
+#' data(ecospat_test_env_raster)
+#' predictors <- terra::unwrap(ecospat_test_env_raster)
 #' env <- terra::extract(predictors,xy)
-#' spData <- cbind.data.frame(occ=ecospat.testData$Veronica_alpina,env)
+#' spData <- cbind.data.frame(occ=ecospat_test_data$Veronica_alpina,env)
 #' mod <- glm(occ~ddeg0+I(ddeg0^2)+srad68+I(srad68^2),data=spData,family = binomial())
 #'
 #' # predict to entire dataset

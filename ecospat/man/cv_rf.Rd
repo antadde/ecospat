@@ -47,10 +47,10 @@ This function takes a fitted two-class randomForest classification model and ret
 }
 \examples{
 if (requireNamespace("randomForest", quietly = TRUE)) {
-  data('ecospat.testData')
+  data('ecospat_test_data')
 
   # data for Soldanella alpina
-  data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+  data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 
   rf.Solalp <- randomForest::randomForest(x = data.Solalp[,-1], y = as.factor(data.Solalp[,1]))
   rf.pred <- cv_rf(rf.Solalp, data.Solalp, K = 10, cv.lim = 10,

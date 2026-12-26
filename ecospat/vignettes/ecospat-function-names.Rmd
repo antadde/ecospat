@@ -25,7 +25,8 @@ of the renaming.
 For example, after loading the package with `library(ecospat)`,
 `?boyce` and `?ecospat.boyce` open the same help page.
 
-Dataset names, such as `ecospat.testData`, remain unchanged.
+Dataset names now use lowercase words separated by underscores and retain
+the `ecospat_` prefix. See the dataset correspondence below.
 
 ## Function name correspondence
 
@@ -99,3 +100,21 @@ Dataset names, such as `ecospat.testData`, remain unchanged.
 | `ecospat.SESAM.prr` | `sesam_prr` |
 | `ecospat.shift.centroids` | `shift_centroids` |
 | `ecospat.varpart` | `model_varpart` |
+
+## Dataset name correspondence
+
+Both names in each row load the same object independently through
+`data()` and open the same help page. Use the canonical names in new code,
+for example `data(ecospat_test_data)`. Use
+`terra::unwrap(ecospat_test_env_raster)` after loading the raster dataset.
+
+| Historical name | Canonical name |
+| --- | --- |
+| `ecospat.testData` | `ecospat_test_data` |
+| `ecospat.testEnvRaster` | `ecospat_test_env_raster` |
+| `ecospat.testMdr` | `ecospat_test_mdr` |
+| `ecospat.testNiche` | `ecospat_test_niche` |
+| `ecospat.testNiche.inv` | `ecospat_test_niche_inv` |
+| `ecospat.testNiche.nat` | `ecospat_test_niche_nat` |
+| `ecospat.testNichePOSNB` | `ecospat_test_niche_pos_nb` |
+| `ecospat.testTree` | `ecospat_test_tree` |

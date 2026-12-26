@@ -217,13 +217,13 @@ the result for subsequent community evaluation.
 }
 
 \examples{
-data("ecospat.testData", package = "ecospat")
+data("ecospat_test_data", package = "ecospat")
 set.seed(42)
-sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
-species <- ecospat.testData[sites,
+sites <- sample(seq_len(nrow(ecospat_test_data)), size = 96)
+species <- ecospat_test_data[sites,
   c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
-predictors <- ecospat.testData[sites, c("ddeg", "mind")]
-coordinates <- ecospat.testData[sites, c("long", "lat")]
+predictors <- ecospat_test_data[sites, c("ddeg", "mind")]
+coordinates <- ecospat_test_data[sites, c("long", "lat")]
 print(table(rowSums(species)))
 
 # Use the same calibration sites for both species.

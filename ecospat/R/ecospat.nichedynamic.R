@@ -223,11 +223,11 @@ ecospat.kd <- function(x, ext, R = 100, th = 0, env.mask = c(),
 #' library(ade4)
 #' library(terra)
 #'
-#' data(ecospat.testNiche)
-#' data(ecospat.testData)
+#' data(ecospat_test_niche)
+#' data(ecospat_test_data)
 #'
-#' spp <- ecospat.testNiche
-#' clim <- ecospat.testData[2:8]
+#' spp <- ecospat_test_niche
+#' clim <- ecospat_test_data[2:8]
 #'
 #' occ.sp_test <- na.exclude(sample_envar(
 #'   dfsp = spp, colspxy = 2:3, colspkept = 1:3, dfvar = clim,
@@ -759,10 +759,10 @@ ecospat.niche.dyn.index <- function(z1, z2, intersection = 0) {
 #' library(ade4)
 #' library(terra)
 #'
-#' data(ecospat.testData)
+#' data(ecospat_test_data)
 #'
-#' sp1 <- ecospat.testData[ecospat.testData$Bromus_erectus == 1, 1:8] # species occurences
-#' clim <- ecospat.testData[4:8] # environment of the study area
+#' sp1 <- ecospat_test_data[ecospat_test_data$Bromus_erectus == 1, 1:8] # species occurences
+#' clim <- ecospat_test_data[4:8] # environment of the study area
 #'
 #' #################################### PCA-ENVIRONMENT ##################################
 #' library(ade4)

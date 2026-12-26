@@ -62,8 +62,8 @@
 #' Broennimann, O., P. Mraz, B. Petitpierre, A. Guisan, and H. Muller-Scharer. 2014. Contrasting spatio-temporal climatic niche dynamics during the eastern and western invasions of spotted knapweed in North America.\emph{Journal of biogeography}, \bold{41}, 1126-1136.
 #' @examples if(require("maps",quietly=TRUE)){
 #'
-#' data(ecospat.testMdr)
-#' data<- ecospat.testMdr
+#' data(ecospat_test_mdr)
+#' data<- ecospat_test_mdr
 #' intros<-order(data$date)[1:2] # rows corresponding to first introductions
 #'
 #' # plot observed situation

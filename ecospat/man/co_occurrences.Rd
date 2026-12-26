@@ -23,7 +23,7 @@ Computes an index of co-occurrences ranging from 0 (never co-occurring) to 1 (al
 }
 \examples{
 \donttest{
-matrix <- ecospat.testData[c(9:16,54:57)]
+matrix <- ecospat_test_data[c(9:16,54:57)]
 co_occurrences (data=matrix)
 }
 }

@@ -28,7 +28,7 @@ Calculate the MESS (i.e. extrapolation) as in Maxent.
 Shows the variable that drives the multivariate environmental similarity surface (MESS) value in each grid cell.
 }
 \examples{
-x <- ecospat.testData[c(2,3,4:8)]
+x <- ecospat_test_data[c(2,3,4:8)]
 proj <- x[1:90,] #A projection dataset.
 cal <- x[91:300,] #A calibration dataset
 

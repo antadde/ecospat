@@ -24,8 +24,8 @@ The argument xtab is a contingency table.
 xtab <- table(Pred >= th, Sp.occ)
 }
 \examples{
-Pred <- ecospat.testData$glm_Agrostis_capillaris
-Sp.occ <- ecospat.testData$Agrostis_capillaris
+Pred <- ecospat_test_data$glm_Agrostis_capillaris
+Sp.occ <- ecospat_test_data$Agrostis_capillaris
 th <- 0.39 # threshold
 xtab <- table(Pred >= th, Sp.occ)
 

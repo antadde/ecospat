@@ -26,8 +26,8 @@ niche_breadth_position calculates the niche breadth and niche position of taxa a
 The function calculates niche position and niche breadth of taxa along one or multiple environmental axes. Niche position is calculated as the mean of the variable, weighted by the relative abundance of the species. Niche breadth is calculated as the standard deviation of each variable, weighted by the relative abundance of the species at each sampling site.
 }
 \examples{
-data(ecospat.testNichePOSNB)
-df<-ecospat.testNichePOSNB
+data(ecospat_test_niche_pos_nb)
+df<-ecospat_test_niche_pos_nb
 
 # 1 axes
 POSNB<-niche_breadth_position(df,colvar=c(2),colfreq = 6:17)

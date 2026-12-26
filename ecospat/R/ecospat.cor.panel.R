@@ -48,7 +48,7 @@ panel.smooth <- function(x, y, col = par("col"), bg = NA, pch = par("pch"), cex 
 #' @details Adapted from the pairs help page. Uses panel.cor, and panel.hist, all taken from the help pages for pairs. It is a simplifies version of \code{ pairs.panels}() function of the package \code{psych}.
 #' @returns A scatter plot matrix is drawn in the graphic window. The lower off diagonal draws scatter plots, the diagonal histograms, the upper off diagonal reports the Pearson correlation.
 #' @author Adjusted by L. Mathys, 2006, modified by N.E. Zimmermann
-#' @examples data <- ecospat.testData[,4:8]
+#' @examples data <- ecospat_test_data[,4:8]
 #' cor_plot(data)
 #' @export ecospat.cor.plot
 ecospat.cor.plot <- function(data) {

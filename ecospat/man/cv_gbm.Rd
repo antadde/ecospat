@@ -47,10 +47,10 @@ This function takes a calibrated GBM object with a binomial error distribution a
 }
 \examples{
 library(gbm)
-data('ecospat.testData')
+data('ecospat_test_data')
 
 # data for Soldanella alpina
-data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 
 # gbm model for Soldanella alpina
 gbm.Solalp <- gbm::gbm(Soldanella_alpina ~ ., data = data.Solalp,

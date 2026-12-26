@@ -74,11 +74,11 @@ The parameter \code{extend.extent} allows modifying the extent of the grid. By d
 library(ade4)
 library(terra)
 
-data(ecospat.testNiche)
-data(ecospat.testData)
+data(ecospat_test_niche)
+data(ecospat_test_data)
 
-spp <- ecospat.testNiche
-clim <- ecospat.testData[2:8]
+spp <- ecospat_test_niche
+clim <- ecospat_test_data[2:8]
 
 occ.sp_test <- na.exclude(sample_envar(
   dfsp = spp, colspxy = 2:3, colspkept = 1:3, dfvar = clim,

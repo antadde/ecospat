@@ -51,10 +51,10 @@ This function takes a calibrated Maxent object with a binomial error distributio
 }
 \examples{
 \donttest{
-data('ecospat.testData')
+data('ecospat_test_data')
 
 # data for Soldanella alpina
-data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+data.Solalp<- ecospat_test_data[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
 
 # maxent modelling and cross-validated predictions
 

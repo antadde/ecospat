@@ -21,8 +21,8 @@ A plot of the TSS values along different thresholds.
 Plots the values for True skill statistic (TSS) along different thresholds.
 }
 \examples{
-Pred <- ecospat.testData$glm_Agrostis_capillaris
-Sp.occ <- ecospat.testData$Agrostis_capillaris
+Pred <- ecospat_test_data$glm_Agrostis_capillaris
+Sp.occ <- ecospat_test_data$Agrostis_capillaris
 plot_tss(Pred, Sp.occ)
 }
 \references{

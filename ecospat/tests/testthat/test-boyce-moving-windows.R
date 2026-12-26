@@ -46,7 +46,7 @@ test_that("restoring only the terminal window resolves the deterministic sign re
 })
 
 test_that("moving-window scores match all twenty independent P14A coverage controls", {
-  data("ecospat.testData", package = "ecospat")
+  data("ecospat_test_data", package = "ecospat")
   # P14A restored only the terminal interval on the original 101-position grid,
   # then independently counted P/E and retained the existing duplicate rule.
   expected <- c(Agrostis_capillaris = .600, Leontodon_hispidus_sl = .781,
@@ -60,8 +60,8 @@ test_that("moving-window scores match all twenty independent P14A coverage contr
     Bromus_erectus_sstr = .733, Saxifraga_oppositifolia = .914,
     Daucus_carota = .818, Pritzelago_alpina_sstr = .621)
   for (species in names(expected)) {
-    fit <- ecospat.testData[[paste0("glm_", species)]]
-    obs <- fit[ecospat.testData[[species]] == 1]
+    fit <- ecospat_test_data[[paste0("glm_", species)]]
+    obs <- fit[ecospat_test_data[[species]] == 1]
     result <- ecospat::ecospat.boyce(fit, obs, PEplot = FALSE)
     expect_equal(result$cor, unname(expected[species]), info = species)
   }

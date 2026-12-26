@@ -16,9 +16,9 @@
 #' Guisan, A., S.B. Weiss and A.D. Weiss. 1999. GLM versus CCA spatial modeling of plant species distribution. \emph{Plant Ecology}, \bold{143}, 107-122.
 #'
 #' Guisan, A. and N.E. Zimmermann. 2000. Predictive habitat distribution models in ecology. \emph{Ecol. Model.}, \bold{135}, 147-186.
-#' @examples data(ecospat.testData)
+#' @examples data(ecospat_test_data)
 #' glm.obj<-glm(Achillea_millefolium~ddeg+mind+srad+slp+topo,
-#' family = binomial, data=ecospat.testData)
+#' family = binomial, data=ecospat_test_data)
 #'
 #' adj_d2_glm(glm.obj)
 #' @export ecospat.adj.D2.glm

@@ -1,8 +1,9 @@
-#' @name ecospat.testData
+#' @name ecospat_test_data
+#' @aliases ecospat.testData
 #' @docType data
 #' @title Test Data For The Ecospat package
 #' @description Data frame that contains vegetation plots data: presence records of 50 species, a set of environmental variables (topo-climatic) and SDM predictions for some species in the Western Swiss Alps (Canton de Vaud, Switzerland).
-#' @usage data("ecospat.testData")
+#' @usage data("ecospat_test_data")
 #' @format A data frame with 300 observations on the following 96 variables.
 #'   \describe{
 #'     \item{\code{numplots}}{Number of the vegetation plot.}
@@ -119,17 +120,19 @@
 #'
 #' Zimmermann, N.E., T.C. Edwards, G.G Moisen, T.S. Frescino and J.A. Blackard. 2007. Remote sensing-based predictors improve distribution models of rare, early successional and broadleaf tree species in Utah. \emph{Journal of Applied Ecology} \bold{44}, 1057-1067.
 #' @author Antoine Guisan \email{antoine.guisan@unil.ch}, Anne Dubuis \email{anne.dubuis@gmail.com} and Valeria Di Cola \email{valeria.dicola@unil.ch}
-#' @examples data(ecospat.testData)
-#' str(ecospat.testData)
-#' dim(ecospat.testData)
-#' names(ecospat.testData)
+#' @examples data(ecospat_test_data)
+#' str(ecospat_test_data)
+#' dim(ecospat_test_data)
+#' names(ecospat_test_data)
 NULL
 
-#' @name ecospat.testTree
+#' @name ecospat_test_tree
+#' @aliases ecospat.testTree
 #' @docType data
 #' @title Test Tree For The Ecospat package
 #' @description The tree object is a phylogenetic tree of class 'phylo' (see read.tree) that contains data of 50 angiosperm species from the Western Swiss Alps.
-#' @format ecospat.testTree is a tree contains the following species:
+#' @usage data(ecospat_test_tree)
+#' @format The tree contains the following species:
 #'
 #'  [1] "Rumex_acetosa"
 #'  [2] "Polygonum_bistorta"
@@ -184,18 +187,21 @@ NULL
 #' @references Ndiribe, C., L. Pellissier, S. Antonelli, A. Dubuis, J. Pottier, P. Vittoz, A. Guisan and N. Salamin. 2013. Phylogenetic plant community structure along elevation is lineage specific. \emph{Ecology and Evolution}, \bold{3}, 4925-4939.
 #' @author Charlotte Ndiribe \email{charlotte.ndiribe@unil.ch}, Nicolas Salamin \email{nicolas.salamin@unil.ch} and Antoine Guisan \email{antoine.guisan@unil.ch}
 #' @examples if(require("ape",quietly=TRUE)){
-#'   fpath <- system.file("extdata", "ecospat.testTree.tre", package="ecospat")
-#'   tree <- ape::read.tree(fpath)
+#'   data(ecospat_test_tree)
+#'   tree <- ecospat_test_tree
 #'   plot(tree)
 #' }
 NULL
 
-#' @name ecospat.testEnv
-#' @rdname ecospat.testEnvRaster
+#' @name ecospat_test_env_raster
+#' @aliases ecospat.testEnvRaster
+#' @aliases ecospat.testEnv
 #' @docType data
 #' @title Test Environmental SpatRasters for The Ecospat package
 #' @description A stack of 5 topoclimatic SpatRasters at 250m resolution for the Western Swiss Alps. It includes "ddeg0" (growing degree-days above 0C), "mind68" (moisture index for month June to August),  "srad68" (solar radiation for month June to August), "slope25" (average of slopes at 25m resolution) and "topos25" (average of topographic positions at 25m resolution)
-#' @format ecospat.testEnv is a tif file that contains the following SpatRasters:
+#' @usage data(ecospat_test_env_raster)
+#' @format A terra PackedSpatRaster containing five layers. Use
+#'   \code{terra::unwrap(ecospat_test_env_raster)} to obtain a SpatRaster.
 #'
 #'  [1] "ddeg0"
 #'  [2] "mind68"
@@ -204,19 +210,17 @@ NULL
 #'  [5] "topos25"
 #' @references Zimmermann, N.E., F. Kienast. 2009. Predictive mapping of alpine grasslands in Switzerland: Species versus community approach. \emph{Journal of Vegetation Science}, \bold{10}, 469-482.
 #' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
-#' @examples \dontrun{
-#' library(terra)
-#' fpath <- system.file("extdata", "ecospat.testEnv.tif", package="ecospat")
-#' env<-terra::rast(fpath)
+#' @examples data(ecospat_test_env_raster)
+#' env <- terra::unwrap(ecospat_test_env_raster)
 #' plot(env)
-#' }
 NULL
 
-#' @name ecospat.testMdr
+#' @name ecospat_test_mdr
+#' @aliases ecospat.testMdr
 #' @docType data
 #' @title Test Data For The mdr function
 #' @description Data frame that contains presence records the species \code{Centaurea stoebe} along years in North America.
-#' @usage data("ecospat.testMdr")
+#' @usage data("ecospat_test_mdr")
 #' @format A data frame with 102 observations of \code{Centaurea stoebe}.
 #'   \describe{
 #'     \item{\code{latitude}}{Latitude, in WGS coordinate system.}
@@ -228,17 +232,18 @@ NULL
 #'
 #' Hordijk, W. and O. Broennimann. 2012. Dispersal routes reconstruction and the minimum cost arborescence problem. \emph{Journal of theoretical biology}, \bold{308}, 115-122.
 #' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
-#' @examples data(ecospat.testMdr)
-#' str(ecospat.testMdr)
-#' dim(ecospat.testMdr)
+#' @examples data(ecospat_test_mdr)
+#' str(ecospat_test_mdr)
+#' dim(ecospat_test_mdr)
 NULL
 
-#' @name ecospat.testNiche.inv
+#' @name ecospat_test_niche_inv
+#' @aliases ecospat.testNiche.inv
 #' @docType data
 #' @title Test Data For The Niche Dynamics Analysis In The Invaded Range Of A Hypothetical Species
 #' @description Data frame that contains geographical coordinates, environmental variables, occurrence sites for the studied species and the prediction of its distribution in the invaded range. These predictions are provided by SDM calibrated on the native range.
-#' @usage data(ecospat.testNiche.inv)
-#' @format ecospat.testNiche.inv is a data frame with the following columns:
+#' @usage data(ecospat_test_niche_inv)
+#' @format ecospat_test_niche_inv is a data frame with the following columns:
 #'   \describe{
 #'     \item{\code{x}}{Longitude, in WGS84 coordinate system of the species occurrence.}
 #'     \item{\code{y}}{Latitude, in WGS84 coordinate system of the species occurrence.}
@@ -258,19 +263,20 @@ NULL
 #' Eight topo-climatic explanatory variables to quantify niche differences: ratio of the actual potential evapotranspiration; growing degree days; precipitation; potential evapotranspiration; annual variation of precipitations; maximum temperature of the warmest month; minimum temperature of the coldest month; and annual mean temperature.
 #' @references Petitpierre, B., C. Kueffer, O. Broennimann, C. Randin, C. Daehler and A. Guisan. 2012. Climatic niche shifts are rare among terrestrial plant invaders. \emph{Science}, \bold{335}, 1344-1348.
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com} and Valeria Di Cola \email{valeria.dicola@unil.ch}
-#' @seealso \code{\link{ecospat.testNiche.nat}}
-#' @examples data(ecospat.testNiche.inv)
-#' str(ecospat.testNiche.inv)
-#' dim(ecospat.testNiche.inv)
-#' names(ecospat.testNiche.inv)
+#' @seealso \code{\link{ecospat_test_niche_nat}}
+#' @examples data(ecospat_test_niche_inv)
+#' str(ecospat_test_niche_inv)
+#' dim(ecospat_test_niche_inv)
+#' names(ecospat_test_niche_inv)
 NULL
 
-#' @name ecospat.testNiche.nat
+#' @name ecospat_test_niche_nat
+#' @aliases ecospat.testNiche.nat
 #' @docType data
 #' @title Test Data For The Niche Dynamics Analysis In The Native Range Of A Hypothetical Species
 #' @description Data frame that contains geographical coordinates, environmental variables, occurrence sites for the studied species and the prediction of its distribution in the native range. These predictions are provided by SDM calibrated on the native range.
-#' @usage data(ecospat.testNiche.nat)
-#' @format ecospat.testNiche.nat is a data frame with the following columns:
+#' @usage data(ecospat_test_niche_nat)
+#' @format ecospat_test_niche_nat is a data frame with the following columns:
 #'   \describe{
 #'     \item{\code{x}}{Longitude, in WGS84 coordinate system of the species occurrence.}
 #'     \item{\code{y}}{Latitude, in WGS84 coordinate system of the species occurrence.}
@@ -290,19 +296,20 @@ NULL
 #' Eight topo-climatic explanatory variables to quantify niche differences: ratio of the actual potential evapotranspiration; growing degree days; precipitation; potential evapotranspiration; annual variation of precipitations; maximum temperature of the warmest month; minimum temperature of the coldest month; and annual mean temperature.
 #' @references Petitpierre, B., C. Kueffer, O. Broennimann, C. Randin, C. Daehler and A. Guisan. 2012. Climatic niche shifts are rare among terrestrial plant invaders. \emph{Science}, \bold{335}, 1344-1348.
 #' @author Blaise Petitpierre \email{bpetitpierre@gmail.com} and Valeria Di Cola \email{valeria.dicola@unil.ch}
-#' @seealso \code{\link{ecospat.testNiche.inv}}
-#' @examples data(ecospat.testNiche.nat)
-#' str(ecospat.testNiche.nat)
-#' dim(ecospat.testNiche.nat)
-#' names(ecospat.testNiche.nat)
+#' @seealso \code{\link{ecospat_test_niche_inv}}
+#' @examples data(ecospat_test_niche_nat)
+#' str(ecospat_test_niche_nat)
+#' dim(ecospat_test_niche_nat)
+#' names(ecospat_test_niche_nat)
 NULL
 
-#' @name ecospat.testNiche
+#' @name ecospat_test_niche
+#' @aliases ecospat.testNiche
 #' @docType data
 #' @title Test Data For The Niche Overlap Analysis
 #' @description Data frame that contains occurrence sites for each species, long, lat and the name of the species at each site.
-#' @usage data(ecospat.testNiche)
-#' @format ecospat.testNiche is a data frame with the following columns:
+#' @usage data(ecospat_test_niche)
+#' @format ecospat_test_niche is a data frame with the following columns:
 #'   \describe{
 #'     \item{\code{species}}{sp1, sp2, sp3 and sp4.}
 #'     \item{\code{long}}{Longitude, in Swiss plane coordinate system of the vegetation plot.}
@@ -311,21 +318,23 @@ NULL
 #' }
 #' @details List of occurence sites for the species.
 #' @author Antoine Guisan \email{antoine.guisan@unil.ch}, Anne Dubuis \email{anne.dubuis@gmail.com} and Valeria Di Cola \email{valeria.dicola@unil.ch}
-#' @seealso \code{\link{ecospat.testData}}
-#' @examples data(ecospat.testNiche)
-#' dim(ecospat.testNiche)
-#' names(ecospat.testNiche)
+#' @seealso \code{\link{ecospat_test_data}}
+#' @examples data(ecospat_test_niche)
+#' dim(ecospat_test_niche)
+#' names(ecospat_test_niche)
 NULL
 
-#' @name ecospat.testNichePOSNB
+#' @name ecospat_test_niche_pos_nb
+#' @aliases ecospat.testNichePOSNB
 #' @docType data
 #' @title Test AVS Dataset For The Ecospat package
 #' @description The dataset is contains frequencies of 15 bacterial consortium AVS for 16s site in the Western Swiss Alps along with 4 PCA scores representing environmental axes.
-#' @format ecospat.testTree is a  16 rows (sites) x 18 collumns (14 AVS + 4 PCA axes) dataframe
+#' @usage data(ecospat_test_niche_pos_nb)
+#' @format A data frame with 16 rows (sites) and 18 columns (14 AVS and 4 PCA axes).
 #' @references L.A. Malard, H.K. Mod, N. Guex, O. Broennimann, E. Yashiro, E. Lara, E.D.A. Mitchell, H. Niculita-Hirzel & A. Guisan. The ecological niche of soil bacterial, archaeal, fungal and protist communities along environmental gradients in the Alps. 2021. Accepted in Soil Biology and Biochemistry.
 #' @author Lucie Malard \email{lucie.malard@unil.ch} and Olivier Broennimann \email{olivier.broennimann@unil.ch}
-#' @examples data(ecospat.testNichePOSNB)
-#' df<-ecospat.testNichePOSNB
+#' @examples data(ecospat_test_niche_pos_nb)
+#' df<-ecospat_test_niche_pos_nb
 #' niche_breadth_position(df,colvar=c(2),colfreq = 6:17) # 1 axes
 #' niche_breadth_position(df,colvar=c(2:3),colfreq = 6:17) # 2 axes
 #' niche_breadth_position(df,colvar=c(2:5),colfreq = 6:17) # 4 axes #

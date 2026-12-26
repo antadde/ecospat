@@ -11,8 +11,8 @@
 #' @returns The function returns a matrix containing the average niche position and niche breadth of each taxa along each environmental axi.
 #' @author Lucie Malard \email{lucie.malard@unil.ch} and Olivier Broennimann \email{olivier.broennimann@unil.ch}
 #' @references L.A. Malard, H.K. Mod, N. Guex, O. Broennimann, E. Yashiro, E. Lara, E.D.A. Mitchell, H. Niculita-Hirzel & A. Guisan. The ecological niche of soil bacterial, archaeal, fungal and protist communities along environmental gradients in the Alps. 2021. Accepted in Soil Biology and Biochemistry.
-#' @examples data(ecospat.testNichePOSNB)
-#' df<-ecospat.testNichePOSNB
+#' @examples data(ecospat_test_niche_pos_nb)
+#' df<-ecospat_test_niche_pos_nb
 #'
 #' # 1 axes
 #' POSNB<-niche_breadth_position(df,colvar=c(2),colfreq = 6:17)
@@ -63,8 +63,8 @@ ecospat.nichePOSNB<-function(df,colvar,colfreq){
 #' @returns The function returns a 1 column dataframe with the weighted mean niche breadth for each taxa.
 #' @author Lucie Malard \email{lucie.malard@unil.ch} and Olivier Broennimann \email{olivier.broennimann@unil.ch}
 #' @references L.A. Malard, H.K. Mod, N. Guex, O. Broennimann, E. Yashiro, E. Lara, E.D.A. Mitchell, H. Niculita-Hirzel & A. Guisan. The ecological niche of soil bacterial, archaeal, fungal and protist communities along environmental gradients in the Alps. 2021. Accepted in Soil Biology and Biochemistry.
-#' @examples data(ecospat.testNichePOSNB)
-#' df<-ecospat.testNichePOSNB
+#' @examples data(ecospat_test_niche_pos_nb)
+#' df<-ecospat_test_niche_pos_nb
 #'
 #' # 1 axes
 #' POSNB<-niche_breadth_position(df,colvar=c(2),colfreq = 6:17)
