@@ -205,11 +205,6 @@ test_that("plotting failures retain graphics handling and clean temporary worksp
 })
 
 test_that("native response-plot help matches its unchanged public signature", {
-  path <- system.file("man","ecospat.ESM.responsePlot.Rd",package="ecospat")
-  rd <- if(nzchar(path))tools::parse_Rd(path)else tools::Rd_db("ecospat")[["ecospat.ESM.responsePlot.Rd"]]
+  rd <- ecospat.expect.shared.help("ecospat.ESM.responsePlot", "esm_response_plot")
   expect_length(tools::checkRd(rd),0L)
-  tag <- function(name)Filter(function(x)identical(attr(x,"Rd_tag"),name),rd)
-  signature <- trimws(paste(unlist(tag("\\usage")),collapse=""))
-  documented <- eval(parse(text=paste0("function",substring(signature,nchar("ecospat.ESM.responsePlot")+1L)," NULL")))
-  expect_identical(formals(documented),formals(ecospat::ecospat.ESM.responsePlot))
 })

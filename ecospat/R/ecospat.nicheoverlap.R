@@ -42,6 +42,27 @@
 
 ##################################################################################################
 
+#' @name niche_overlap
+#' @usage niche_overlap(z1, z2, cor)
+#'
+#' ecospat.niche.overlap(z1, z2, cor)
+#' @title Calculate Niche Overlap
+#' @description Calculate the overlap metrics D and I based on two species occurrence density grids z1 and z2 created by \code{niche_density}.
+#' @param z1 Species 1 occurrence density grid created by \code{niche_density}.
+#' @param z2 Species 2 occurrence density grid created by \code{niche_density}.
+#' @param cor Correct the occurrence densities of each species by the prevalence of the environments in their range (TRUE = yes, FALSE = no).
+#' @details if cor=FALSE, the z$uncor objects created by \code{niche_density} are used to calculate the overlap. if cor=TRUE, the z$cor objects are used.
+#'
+#' If you encounter a problem during your analyses, please first read the FAQ section of "Niche overlap" in the "Tools"" tab of \url{https://www.unil.ch/ecospat/home/menuguid/ecospat-resources.html}
+#' @returns Overlap values D and I. D is Schoener's overlap metric (Schoener 1970). I is a modified Hellinger metric(Warren et al. 2008)
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman, B. Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}, 481-497.
+#'
+#' Schoener, T.W. 1968. Anolis lizards of Bimini: resource partitioning in a complex fauna. \emph{Ecology}, \bold{49}, 704-726.
+#'
+#' Warren, D.L., R.E. Glor and M. Turelli. 2008. Environmental niche equivalency versus conservatism: quantitative approaches to niche evolution. \emph{Evolution}, \bold{62}, 2868-2883.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
+#' @seealso \code{\link{niche_density}}
+#' @export ecospat.niche.overlap
 ecospat.niche.overlap <- function(z1, z2, cor) {
   
   # z1 = species 1 occurrence density grid created by grid.clim
@@ -119,6 +140,57 @@ p.val.gen<-function(sim,obs,alt){
 
 
 
+#' @name niche_equivalency_test
+#' @usage niche_equivalency_test(
+#'   z1,
+#'   z2,
+#'   rep,
+#'   intersection = 0,
+#'   overlap.alternative = "higher",
+#'   expansion.alternative = "lower",
+#'   stability.alternative = "higher",
+#'   unfilling.alternative = "lower",
+#'   ncores = 1
+#' )
+#'
+#' ecospat.niche.equivalency.test(
+#'   z1,
+#'   z2,
+#'   rep,
+#'   intersection = 0,
+#'   overlap.alternative = "higher",
+#'   expansion.alternative = "lower",
+#'   stability.alternative = "higher",
+#'   unfilling.alternative = "lower",
+#'   ncores = 1
+#' )
+#' @title Niche Equivalency Test
+#' @description Run a niche equivalency test (see Warren et al 2008) based on two species occurrence density grids.
+#' @param z1 Species 1 occurrence density grid created by \code{niche_density}.
+#' @param z2 Species 2 occurrence density grid created by \code{niche_density}.
+#' @param rep The number of replications to perform.
+#' @param intersection The quantile of the environmental density used to remove marginal climates. See Details.
+#' @param overlap.alternative To indicate the alternative hypothesis of the test. See Details.
+#' @param expansion.alternative To indicate the alternative hypothesis of the test. See Details.
+#' @param stability.alternative To indicate the alternative hypothesis of the test. See Details.
+#' @param unfilling.alternative To indicate the alternative hypothesis of the test. See Details.
+#' @param ncores The number of cores used for parallelisation.
+#' @details Compares the observed niche overlap, expansion, stability and unfilling between z1 and z2 to simulated values between random niches z1.sim and z2.sim, which are built from random reallocations of occurences of z1 and z2.
+#'
+#' \code{intersection} allows setting if the niche dynamic indices (expansion, stability and unfilling) are measured across the full extent pooling the two study areas or not. If \code{intersection = NA}, the analysis is performed on the whole environmental extent (native and invaded). If \code{instersection = 0}, the analysis is performed at the intersection between native and invaded range. If \code{instersection = 0.05}, the analysis is performed at the intersection of the 5th quantile of both native and invaded environmental densities. Etc...
+#'
+#' \code{overlap.alternative} specifies if you want to test for niche conservatism (\code{overlap.alternative = "higher"}, i.e. the niche overlap is more equivalent/similar than random) or for niche divergence (\code{overlap.alternative = "lower"}, i.e. the niche overlap is less equivalent/similar than random). You can also specifiy if you want to test if you have more, less or different observed niche dynamics than random niches(with \code{expansion.alternative}, \code{stability.alternative} and \code{unfilling.alternative}). If you want to test for niche conservatism, we recommande to set these niche dynamic hypotheses to \code{"lower"}, \code{"higher"} and \code{"lower"} respectively for expansion, stability and unfilling.
+#'
+#' If you encounter a problem during your analyses, please first read the FAQ section of "Niche overlap" in the "Tools"" tab of \url{https://www.unil.ch/ecospat/home/menuguid/ecospat-resources.html}
+#'
+#' The arguments \code{ncores} allows choosing the number of cores used to parallelize the computation.  The default value is 1. On multicore computers, the optimal would be \code{ncores = detectCores() - 1}.
+#' @returns a list with $obs = observed overlap and dynamic indices, $sim = simulated overlap and dynamic indices, $p.D = p-value of the test on D, $p.I = p-value of the test on I, $p.expansion = p-value for the test on expansion, $p.stability = p-value for the test on stability, $p.unfilling = p-value for the test on unfilling.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch} with contributions of Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman,B.  Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}, 481-497.
+#'
+#' Warren, D.L., R.E. Glor and M. Turelli. 2008. Environmental niche equivalency versus conservatism: quantitative approaches to niche evolution. \emph{Evolution}, \bold{62}, 2868-2883.
+#' @seealso \code{\link{niche_density}}, \code{\link{niche_similarity_test}}
+#' @export ecospat.niche.equivalency.test
 ecospat.niche.equivalency.test <- function(z1, z2, rep,intersection = 0,
                                            overlap.alternative = "higher",
                                            expansion.alternative = "lower",
@@ -304,6 +376,63 @@ overlap.sim.gen <- function(repi, z1, z2, rand.type = rand.type, intersection = 
 
 
 ########
+#' @name niche_similarity_test
+#' @usage niche_similarity_test(
+#'   z1,
+#'   z2,
+#'   rep,
+#'   intersection = 0,
+#'   rand.type = 1,
+#'   ncores = 1,
+#'   overlap.alternative = "higher",
+#'   expansion.alternative = "lower",
+#'   stability.alternative = "higher",
+#'   unfilling.alternative = "lower"
+#' )
+#'
+#' ecospat.niche.similarity.test(
+#'   z1,
+#'   z2,
+#'   rep,
+#'   intersection = 0,
+#'   rand.type = 1,
+#'   ncores = 1,
+#'   overlap.alternative = "higher",
+#'   expansion.alternative = "lower",
+#'   stability.alternative = "higher",
+#'   unfilling.alternative = "lower"
+#' )
+#' @title Niche Similarity Test
+#' @description Run a niche similarity test (see Warren et al 2008) based on two species occurrence density grids.
+#' @param z1 Species 1 occurrence density grid created by \code{niche_density}.
+#' @param z2 Species 2 occurrence density grid created by \code{niche_density}.
+#' @param rep Number of replications to perform.
+#' @param intersection Quantile of the environmental density used to remove marginal climates. See Details.
+#' @param rand.type Type of randomization on the density grids (1 or 2).
+#' @param ncores Number of cores used for parallelisation.
+#' @param overlap.alternative Alternative hypothesis of the test. See Details.
+#' @param expansion.alternative Alternative hypothesis of the expansion test. See Details.
+#' @param stability.alternative Alternative hypothesis of the stability test. See Details.
+#' @param unfilling.alternative Alternative hypothesis of the unfilling test. See Details.
+#' @details Compares the observed niche overlap between z1 and z2 to overlaps between z1 and random niches (z2.sim) as available in the range of z2 (z2$Z). z2.sim has the same pattern as z2 but the center is randomly translatated in the availabe z2$Z space and weighted by z2$Z densities.
+#'
+#' \code{intersection} allows setting if the niche dynamic indices (expansion, stability and unfilling) are measured across the full extent pooling the two study areas or not. If \code{intersection = NA}, the analysis is performed on the whole environmental extent (native and invaded). If \code{instersection = 0}, the analysis is performed at the intersection between native and invaded range. If \code{instersection = 0.05}, the analysis is performed at the intersection of the 5th quantile of both native and invaded environmental densities. Etc...
+#'
+#'
+#' If \code{rand.type = 1}, both z1 and z2 are randomly shifted, if \code{rand.type = 2}, only z2 is randomly shifted.
+#'
+#' \code{overlap.alternative} specifies if you want to test for niche conservatism (\code{overlap.alternative = "higher"}, i.e. the niche overlap is more equivalent/similar than random) or for niche divergence (\code{overlap.alternative = "lower"}, i.e. the niche overlap is less equivalent/similar than random). You can also specifiy if you want to test if you have more, less or different observed niche dynamics than random niches(with \code{expansion.alternative}, \code{stabilty.alternative} and \code{unfilling.alternative}). If you want to test for niche conservatism, we recommande to set these niche dynamic hypotheses to \code{"lower"}, \code{"higher"} and \code{"lower"} respectively for expansion, stability and unfilling.
+#'
+#' If you encounter a problem during your analyses, please first read the FAQ section of "Niche overlap" in the "Tools"" tab of \url{https://www.unil.ch/ecospat/home/menuguid/ecospat-resources.html}
+#'
+#' The arguments \code{ncores} allows choosing the number of cores used to parallelize the computation. The default value is 1. On multicore computers, the optimal would be \code{ncores = detectCores() - 1}.
+#' @returns a list with $obs = observed overlap and dynamic indices, $sim = simulated overlap and dynamic indices, $p.D = p-value of the test on D, $p.I = p-value of the test on I, $p.expansion = p-value for the test on expansion, $p.stability = p-value for the test on stability, $p.unfilling = p-value for the test on unfilling.
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman, B. Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}, 481-497.
+#'
+#' Warren, D.L., R.E. Glor and M. Turelli. 2008. Environmental niche equivalency versus conservatism: quantitative approaches to niche evolution. \emph{Evolution}, \bold{62}, 2868-2883.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch} with contributions of Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @seealso \code{\link{niche_density}}, \code{\link{niche_equivalency_test}}
+#' @export ecospat.niche.similarity.test
 ecospat.niche.similarity.test <- function(z1, z2, rep, intersection = 0, rand.type = 1, ncores = 1,
                                           overlap.alternative = "higher",
                                           expansion.alternative = "lower",
@@ -361,6 +490,34 @@ ecospat.niche.similarity.test <- function(z1, z2, rep, intersection = 0, rand.ty
 
 ##################################################################################################
 
+#' @name plot_niche_density
+#' @usage plot_niche_density(
+#'   z,
+#'   title = "",
+#'   name.axis1 = "Axis 1",
+#'   name.axis2 = "Axis 2",
+#'   cor = FALSE
+#' )
+#'
+#' ecospat.plot.niche(
+#'   z,
+#'   title = "",
+#'   name.axis1 = "Axis 1",
+#'   name.axis2 = "Axis 2",
+#'   cor = FALSE
+#' )
+#' @title Plot Niche
+#' @description Plot a niche z created by \code{niche_density}.
+#' @param z A gridclim object for the species distribution created by \code{niche_density}.
+#' @param title A title for the plot.
+#' @param name.axis1 A label for the first axis.
+#' @param name.axis2 A label for the second axis.
+#' @param cor Correct the occurrence densities of the species by the prevalence of the environments in its range (TRUE = yes, FALSE = no).
+#' @details if z is bivariate, a bivariate plot of the niche of the species. if z is univariate, a histogram of the niche of the species
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman, B. Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}, 481-497.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
+#' @seealso \code{\link{niche_density}}
+#' @export ecospat.plot.niche
 ecospat.plot.niche <- function(z, title = "", name.axis1 = "Axis 1", name.axis2 = "Axis 2", cor = FALSE) {
   if (is.null(z$y)) {
     R <- length(z$x)
@@ -393,6 +550,20 @@ ecospat.plot.niche <- function(z, title = "", name.axis1 = "Axis 1", name.axis2 
 }
 
 
+#' @name plot_contrib
+#' @usage plot_contrib(contrib, eigen)
+#'
+#' ecospat.plot.contrib(contrib, eigen)
+#' @title Plot Variables Contribution
+#' @description Plot the contribution of the initial variables to the analysis (i.e. correlation circle). Typically these are the eigen vectors and eigen values in ordinations.
+#' @param contrib A dataframe of the contribution of each original variable on each axis of the analysis, i.e. the eigen vectors.
+#' @param eigen A vector of the importance of the axes in the ordination, i.e. a vector of eigen values.
+#' @details Requires ade4 library. If using \code{\link[stats]{princomp}} , use $loadings and $sdev of the princomp object. if using \code{\link[ade4]{dudi.pca}}, use $li and $eig of the dudi.pca object.
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman, B. Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}, 481-497.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
+#' @seealso \code{\link{plot_niche_dynamics}}, \code{\link{plot_niche_test}},
+#' \code{\link{niche_similarity_test}}, \code{\link[stats]{princomp}}
+#' @export ecospat.plot.contrib
 ecospat.plot.contrib <- function(contrib, eigen) {
   
   if (ncol(contrib) == 1) {
@@ -409,6 +580,21 @@ ecospat.plot.contrib <- function(contrib, eigen) {
 }
 
 
+#' @name plot_niche_test
+#' @usage plot_niche_test(x, type = "D", title)
+#'
+#' ecospat.plot.overlap.test(x, type = "D", title)
+#' @title Plot Overlap Test
+#' @description Plot a histogram of observed and randomly simulated overlaps, with p-values of equivalency or similarity tests.
+#' @param x Object created by
+#'
+#'   \code{niche_similarity_test} or \code{niche_equivalency_test}.
+#' @param type Select the tested index. Must be \dQuote{D}, \dQuote{I}, \dQuote{expansion}, \dQuote{stability}, \dQuote{unfilling}.
+#' @param title The title for the plot.
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman, B. Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}, 481-497.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
+#' @seealso \code{\link{niche_similarity_test}}, \code{\link{niche_equivalency_test}}
+#' @export ecospat.plot.overlap.test
 ecospat.plot.overlap.test <- function(x, type = "D", title) {
   if (isFALSE(type %in% c("I","D","expansion", "stability","unfilling"))){
     stop("Please choose the type of metric (I,D,expansion,stability,unfilling) you want to show")

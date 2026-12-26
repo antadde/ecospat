@@ -1,5 +1,25 @@
 ################ MEVA.TABLE: Function originally from A. Guisan (Unil-ECOSPAT, Switzerland)
 ################ Modified from L. Maiorano, O. Broennimann and F. Collart (Unil-ECOSPAT, Switzerland)
+#' @name meva_table
+#' @usage meva_table(Pred, Sp.occ, th)
+#'
+#' ecospat.meva.table(Pred, Sp.occ, th)
+#' @title Model Evaluation For A Given Threshold Value
+#' @description Calculates values of a series of different evaluations metrics for a model and for a given threshold value
+#' @param Pred A vector of predicted probabilities
+#' @param Sp.occ A vector of binary observations of the species occurrence
+#' @param th Threshold used to cut the probability to binary values
+#' @returns A contingency table of observations and predicted probabilities of presence values, and a list of evaluation metrics for the selected threshold.
+#' @author Antoine Guisan \email{antoine.guisan@unil.ch} with contributions of Luigi Maiorano \email{luigi.maiorano@gmail.com}
+#' @references Pearce, J. and S. Ferrier. 2000. Evaluating the predictive performance of habitat models developed using logistic regression. \emph{Ecol. Model.}, \bold{133}, 225-245.
+#' Wunderlich, R.F. et al. 2019. Two alternative evaluation metrics to replace the true skill statistic in the assessment of species distribution models. \emph{Nature Conservation}, \bold{35}, 97-116. \doi{10.3897/natureconservation.35.33918}
+#' @seealso \code{\link[ecospat]{max_kappa}}, \code{\link[ecospat]{max_tss}}, \code{\link[ecospat]{plot_tss}}, \code{\link[ecospat]{cohen_kappa}}, \code{\link[ecospat]{plot_kappa}}
+#' @examples Pred <- ecospat.testData$glm_Agrostis_capillaris
+#' Sp.occ <- ecospat.testData$Agrostis_capillaris
+#'
+#' meva <- meva_table (Pred, Sp.occ, 0.39)
+#' @keywords file
+#' @export ecospat.meva.table
 ecospat.meva.table <- function(Pred, Sp.occ, th) # Pred: vector of predicted probabilities Sp.occ: vector of binary observations
 # th: threshold used to cut the probability to binary values
 {
@@ -44,6 +64,24 @@ ecospat.meva.table <- function(Pred, Sp.occ, th) # Pred: vector of predicted pro
 
 ############### MAX-KAPPA ## Function originally from A. Guisan (Unil-ECOSPAT, Switzerland)
 ############### Modified from L. Maiorano (Unil-ECOSPAT, Switzerland) and Olivier Broennimann
+#' @name max_kappa
+#' @usage max_kappa(Pred, Sp.occ)
+#'
+#' ecospat.max.kappa(Pred, Sp.occ)
+#' @title Maximum Kappa
+#' @description Calculates values for Cohen's Kappa along different thresholds, considering this time 0.01 increments (i.e. 99 thresholds).
+#' @param Pred A vector of predicted probabilities
+#' @param Sp.occ A vector of binary observations of the species occurrence
+#' @returns Return values for Cohen's Kappa for 99 thresholds at 0.01 increments.
+#' @author Antoine Guisan \email{antoine.guisan@unil.ch} with contributions of Luigi Maiorano \email{luigi.maiorano@gmail.com} and Valeria Di Cola \email{valeria.dicola@unil.ch}.
+#' @references Liu, C., P.M. Berry, T.P. Dawson, and R.G. Pearson. 2005. Selecting thresholds of occurrence in the prediction of species distributions. \emph{Ecography}, \bold{28}, 385-393.
+#' @seealso \code{\link[ecospat]{meva_table}}, \code{\link[ecospat]{max_tss}}, \code{\link[ecospat]{plot_tss}}, \code{\link[ecospat]{cohen_kappa}}, \code{\link[ecospat]{plot_kappa}}
+#' @examples \donttest{
+#' Pred <- ecospat.testData$glm_Agrostis_capillaris
+#' Sp.occ <- ecospat.testData$Agrostis_capillaris
+#' kappa100 <- max_kappa(Pred, Sp.occ)
+#'    }
+#' @export ecospat.max.kappa
 ecospat.max.kappa <- function(Pred, Sp.occ) # Pred: vector of predicted probabilities Sp.occ: vector of binary observations
 {
   FUN<-function(thresh){
@@ -63,6 +101,24 @@ ecospat.max.kappa <- function(Pred, Sp.occ) # Pred: vector of predicted probabil
 
 ############### MAX-TSS ## Function originally from L. Maiorano (Unil-ECOSPAT, Switzerland)
 ############### modyfying MAX-KAPPA from A. Guisan (Unil-ECOSPAT, Switzerland), modified by Olivier Broennimann and Flavien Collart
+#' @name max_tss
+#' @usage max_tss(Pred, Sp.occ)
+#'
+#' ecospat.max.tss(Pred, Sp.occ)
+#' @title Maximum TSS
+#' @description Calculates values for True skill statistic (TSS) along different thresholds, considering this time 0.01 increments (i.e. 99 thresholds).
+#' @param Pred A vector of predicted probabilities
+#' @param Sp.occ A vector of binary observations of the species occurrence
+#' @returns Return values for TSS for 99 thresholds at 0.01 increments.
+#' @author Luigi Maiorano \email{luigi.maiorano@gmail.com} with contributions of Antoine Guisan \email{antoine.guisan@unil.ch}
+#' @references Liu, C., P.M. Berry, T.P. Dawson, and R.G. Pearson. 2005. Selecting thresholds of occurrence in the prediction of species distributions. \emph{Ecography}, \bold{28}, 385-393.
+#' @seealso \code{\link[ecospat]{meva_table}}, \code{\link[ecospat]{max_kappa}}, \code{\link[ecospat]{plot_tss}}, \code{\link[ecospat]{cohen_kappa}}, \code{\link[ecospat]{plot_kappa}}
+#' @examples data(ecospat.testData)
+#' Pred <- ecospat.testData$glm_Agrostis_capillaris
+#' Sp.occ <- ecospat.testData$Agrostis_capillaris
+#' TSS100 <- max_tss(Pred, Sp.occ)
+#' @keywords file
+#' @export ecospat.max.tss
 ecospat.max.tss <- function(Pred, Sp.occ) # Pred: vector of predicted probabilities Sp.occ: vector of binary observations
 {
   FUN<-function(thresh){
@@ -89,6 +145,25 @@ ecospat.max.tss <- function(Pred, Sp.occ) # Pred: vector of predicted probabilit
 }
 
 ################## PLOT-K ## Function originally from L. Maiorano (Unil-ECOSPAT, Switzerland)
+#' @name plot_kappa
+#' @usage plot_kappa(Pred, Sp.occ)
+#'
+#' ecospat.plot.kappa(Pred, Sp.occ)
+#' @title Plot Kappa
+#' @description Plots the values for Cohen's Kappa along different thresholds.
+#' @param Pred A vector of predicted probabilities
+#' @param Sp.occ A vector of binary observations of the species occurrence
+#' @returns A plot of the Cohen's Kappa values along different thresholds.
+#' @author Luigi Maiorano \email{luigi.maiorano@gmail.com} with contributions of Valeria Di Cola \email{valeria.dicola@unil.ch}.
+#' @references Liu, C., P.M. Berry, T.P. Dawson, and R.G. Pearson. 2005. Selecting thresholds of occurrence in the prediction of species distributions. \emph{Ecography}, \bold{28}, 385-393.
+#'
+#' Landis, J.R. and G.G. Koch. 1977. The measurement of observer agreement for categorical data. \emph{biometrics}, \bold{33},159-174.
+#' @seealso \code{\link[ecospat]{meva_table}}, \code{\link[ecospat]{max_tss}}, \code{\link[ecospat]{plot_tss}}, \code{\link[ecospat]{cohen_kappa}}, \code{\link[ecospat]{max_kappa}}
+#' @examples Pred <- ecospat.testData$glm_Agrostis_capillaris
+#' Sp.occ <- ecospat.testData$Agrostis_capillaris
+#' plot_kappa(Pred, Sp.occ)
+#' @keywords file
+#' @export ecospat.plot.kappa
 ecospat.plot.kappa <- function(Pred, Sp.occ) # Pred: vector of predicted probabilities Sp.occ: vector of binary observations
 {
   k <- 0.01
@@ -112,6 +187,25 @@ ecospat.plot.kappa <- function(Pred, Sp.occ) # Pred: vector of predicted probabi
 
 
 ################## PLOT-TSS ## Function originally from L. Maiorano (Unil-ECOSPAT, Switzerland)
+#' @name plot_tss
+#' @usage plot_tss(Pred, Sp.occ)
+#'
+#' ecospat.plot.tss(Pred, Sp.occ)
+#' @title Plot True skill statistic (TSS)
+#' @description Plots the values for True skill statistic (TSS) along different thresholds.
+#' @param Pred A vector of predicted probabilities
+#' @param Sp.occ A vector of binary observations of the species occurrence
+#' @returns A plot of the TSS values along different thresholds.
+#' @author Luigi Maiorano \email{luigi.maiorano@gmail.com}
+#' @references Liu, C., P.M. Berry, T.P. Dawson, and R.G. Pearson. 2005. Selecting thresholds of occurrence in the prediction of species distributions. \emph{Ecography}, \bold{28}, 385-393.
+#'
+#' Liu, C., M. White and G. Newell. 2013. Selecting thresholds for the prediction of species occurrence with presence-only data. \emph{Journal of Biogeography}, \emph{40}, 778-789.
+#' @seealso \code{\link[ecospat]{meva_table}}, \code{\link[ecospat]{max_tss}}, \code{\link[ecospat]{plot_kappa}}, \code{\link[ecospat]{cohen_kappa}}, \code{\link[ecospat]{max_kappa}}
+#' @examples Pred <- ecospat.testData$glm_Agrostis_capillaris
+#' Sp.occ <- ecospat.testData$Agrostis_capillaris
+#' plot_tss(Pred, Sp.occ)
+#' @keywords file
+#' @export ecospat.plot.tss
 ecospat.plot.tss <- function(Pred, Sp.occ) # Pred: vector of predicted probabilities Sp.occ: vector of binary observations
 {
   tss <- 0.01
@@ -136,6 +230,29 @@ ecospat.plot.tss <- function(Pred, Sp.occ) # Pred: vector of predicted probabili
 ############################################################################################################################
 
 
+#' @name cohen_kappa
+#' @usage cohen_kappa(xtab)
+#'
+#' ecospat.cohen.kappa(xtab)
+#' @title Cohen's Kappa
+#' @description Calculates Cohen's kappa and variance estimates, within a 95 percent confidence interval.
+#' @param xtab A symmetric agreement table.
+#' @details The argument xtab is a contingency table.
+#' xtab <- table(Pred >= th, Sp.occ)
+#' @returns A list with elements 'kap', 'vark', 'totn' and 'ci' is returned.
+#' 'kap' is the cohen's kappa, 'vark' is the variance estimate within a 95 percent confidence interval, 'totn' is the number of plots and 'ci' is the confidence interval.
+#' @author Christophe Randin \email{christophe.randin@wsl.ch} with contributions of Niklaus. E. Zimmermann \email{niklaus.zimmermann@wsl.ch} and Valeria Di Cola \email{valeria.dicola@unil.ch}
+#' @references Bishop, Y.M.M., S.E. Fienberg and P.W. Holland. 1975. Discrete multivariate analysis: Theory and Practice. Cambridge, MA: MIT Press. pp. 395-397.
+#'
+#' Pearce, J. and S. Ferrier. 2000. Evaluating the predictive performance of habitat models developed using logistic regression. \emph{Ecol. Model.}, \bold{133}, 225-245.
+#' @seealso \code{\link[ecospat]{meva_table}}, \code{\link[ecospat]{max_tss}}, \code{\link[ecospat]{plot_tss}}, \code{\link[ecospat]{plot_kappa}}, \code{\link[ecospat]{max_kappa}}
+#' @examples Pred <- ecospat.testData$glm_Agrostis_capillaris
+#' Sp.occ <- ecospat.testData$Agrostis_capillaris
+#' th <- 0.39 # threshold
+#' xtab <- table(Pred >= th, Sp.occ)
+#'
+#' cohen_kappa(xtab)
+#' @export ecospat.cohen.kappa
 ecospat.cohen.kappa <- function(xtab) {
   # computes Cohen's kappa and variance estimates, 95% CI from a symmetric
   # agreement table xtab return value is a list with elements kap and vark See

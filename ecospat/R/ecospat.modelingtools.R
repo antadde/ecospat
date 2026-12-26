@@ -1,3 +1,31 @@
+#' @name maxent_var_importance
+#' @usage maxent_var_importance(model, dfvar, nperm)
+#'
+#' ecospat.maxentvarimport(model, dfvar, nperm)
+#' @title Maxent Variable Importance
+#' @description Estimate Maxent variable importance by permuting each predictor independently and comparing the resulting predictions with the original predictions.
+#' @param model The name of the maxent model.
+#' @param dfvar A dataframe object with the environmental variables.
+#' @param nperm The number of permutations for each predictor.
+#' @details The calculation is made as biomod2 "variables_importance" function. It's more or less base on the same principle than randomForest variables importance algorithm. The principle is to shuffle a single variable of the given data. Make model prediction with this 'shuffled' data.set. Then we compute a simple correlation (Pearson's by default) between references predictions and the 'shuffled' one. The return score is 1-cor(pred_ref,pred_shuffled). The highest the value, the more influence the variable has on the model. A value of this 0 assumes no influence of that variable on the model. Note that this technique does not account for interactions between the variables.
+#' @returns A named numeric vector with one score per predictor, the mean of the permutation scores rounded to three decimal places.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @examples \donttest{
+#' library(dismo)
+#' data('ecospat.testData')
+#'
+#' # data for Soldanella alpina
+#' data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#' # path to maxent.jar file
+#' path<- paste0(system.file(package="dismo"), "/java/maxent.jar")
+#'
+#' if (file.exists(path) & require(rJava)) {
+#'   me <- maxent(data.Solalp[,-1],data.Solalp[,1])
+#'   maxent_var_importance (model=me, dfvar=data.Solalp[,-1], nperm=5)
+#'   }
+#' }
+#' @export ecospat.maxentvarimport
 ecospat.maxentvarimport <- function(model, dfvar, nperm) {
   ref <- dismo::predict(model, dfvar)
   VarImp <- vector()
@@ -17,6 +45,38 @@ ecospat.maxentvarimport <- function(model, dfvar, nperm) {
 
 ##
 
+#' @name epred
+#' @usage epred(x, w = rep(1, ncol(x)), th = 0)
+#'
+#' ecospat.Epred(x, w = rep(1, ncol(x)), th = 0)
+#' @title Prediction Mean
+#' @description Calculate the mean (or weighted mean) of several predictions.
+#' @param x A numeric matrix or data frame of SDM predictions, with models in columns.
+#' @param w Weights supplied by the caller, one per prediction column. The default assigns equal weights.
+#' @param th Threshold for binarization; zero disables binarization.
+#' @details Combines the prediction columns supplied by the caller using the supplied weights.
+#' Model selection and weight estimation are performed by the caller; the function
+#' does not rank models or select a fixed number of them.
+#'
+#' With nonzero \code{th}, predictions below the threshold are set to zero and
+#' predictions at or above it are set to one before aggregation. With \code{th = 0},
+#' predictions are averaged without binarization. Missing values (\code{NA} or
+#' \code{NaN}) are preserved by the binary transformation and are not omitted
+#' when calculating the weighted mean.
+#' @returns Returns the input-model columns followed by the ensemble column \code{E}.
+#' With nonzero \code{th}, binary prediction columns and their weighted mean are
+#' multiplied by 1,000 and rounded; the result is a matrix. With \code{th = 0},
+#' the original prediction columns are preserved and only the weighted mean is
+#' rounded. Matrix input then returns a matrix, while data-frame input returns
+#' a data frame.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com},
+#' with contributions from Antoine Adde \email{antoine.adde@unil.ch}.
+#' @references Boyce, M.S.,  P.R. Vernier, S.E. Nielsen and  F.K.A. Schmiegelow. 2002. Evaluating resource selection functions. \emph{Ecol. Model.}, \bold{157}, 281-300.
+#'
+#' Marmion, M., M. Parviainen, M. Luoto, R.K. Heikkinen andW.  Thuiller. 2009. Evaluation of consensus methods in predictive species distribution modelling.  \emph{Diversity and Distributions}, \bold{15}, 59-69.
+#' @examples x <- ecospat.testData[c(92,96)]
+#' mean <- epred (x, w=rep(1,ncol(x)), th=0.5)
+#' @export ecospat.Epred
 ecospat.Epred <- function(x, w = rep(1, ncol(x)), th = 0) {
 
   wmean <- function(x, w) {
@@ -84,6 +144,49 @@ sensitivity <- function(pred, obs) {
 
 
 
+#' @name caleval
+#' @usage caleval(
+#'   data,
+#'   xy,
+#'   row.num = 1:nrow(data),
+#'   nrep = 1,
+#'   ratio = 0.7,
+#'   disaggregate = 0,
+#'   pseudoabs = 0,
+#'   npres = 0,
+#'   replace = FALSE
+#' )
+#'
+#' ecospat.caleval(
+#'   data,
+#'   xy,
+#'   row.num = 1:nrow(data),
+#'   nrep = 1,
+#'   ratio = 0.7,
+#'   disaggregate = 0,
+#'   pseudoabs = 0,
+#'   npres = 0,
+#'   replace = FALSE
+#' )
+#' @title Calibration And Evaluation Dataset
+#' @description Generate an evaluation and calibration dataset with a desired ratio of disaggregation.
+#' @param data A vector with presence-absence (0-1) data for one species.
+#' @param xy The x and y coordinates of the projection dataset.
+#' @param row.num Row original number
+#' @param nrep Number of repetitions
+#' @param ratio Ratio of disaggregation
+#' @param disaggregate Minimum distance of disaggregation (has to be in the same scale as xy)
+#' @param pseudoabs Number of pseudoabsences
+#' @param npres To select a smaller number of presences from the dataset to be subsetted. The maximum number is the total number of presences
+#' @param replace F to replace de pseudoabsences
+#' @details This functions generates two list, one with the calibration or training dataset and other list with the evaluation or testing dataset disaggregated with a minimum distance.
+#' @returns list("eval"=eval,"cal"=cal))
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @examples data <- ecospat.testData
+#' caleval <- caleval (data = ecospat.testData[53], xy = data[2:3], row.num = 1:nrow(data),
+#' nrep = 2, ratio = 0.7, disaggregate = 0.2, pseudoabs = 100, npres = 10, replace = FALSE)
+#' caleval
+#' @export ecospat.caleval
 ecospat.caleval <- function(data, xy, row.num = 1:nrow(data), nrep = 1, ratio = 0.7, disaggregate = 0, pseudoabs = 0,
   npres = 0, replace = FALSE) {
   SampleMat2 <- function(ref, ratio) {
@@ -170,6 +273,20 @@ ecospat.caleval <- function(data, xy, row.num = 1:nrow(data), nrep = 1, ratio = 
 
 
 
+#' @name npred
+#' @usage npred(x, th)
+#'
+#' ecospat.npred(x, th)
+#' @title Number Of Predictors
+#' @description Calculate the maximum number of predictors to include in the model with a desired correlation between predictors.
+#' @param x Correlation matrix of the predictors.
+#' @param th Desired threshold of correlation between predictors.
+#' @returns Returns the number of predictors to use.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @examples colvar <- ecospat.testData[c(4:8)]
+#' x <- cor(colvar, method="pearson")
+#' npred (x, th=0.75)
+#' @export ecospat.npred
 ecospat.npred <- function(x, th) {
   x[abs(x) > th] <- NA
   count <- function(x) {

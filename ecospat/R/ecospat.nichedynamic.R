@@ -164,6 +164,143 @@ ecospat.kd <- function(x, ext, R = 100, th = 0, env.mask = c(),
 
 
 ##################################################################################################
+#' @name niche_density
+#' @usage niche_density(
+#'   glob,
+#'   glob1,
+#'   sp,
+#'   R = 100,
+#'   th.sp = 0,
+#'   th.env = 0,
+#'   geomask = NULL,
+#'   kernel.method = "adehabitat",
+#'   extend.extent = c(0, 0, 0, 0)
+#' )
+#'
+#' ecospat.grid.clim.dyn(
+#'   glob,
+#'   glob1,
+#'   sp,
+#'   R = 100,
+#'   th.sp = 0,
+#'   th.env = 0,
+#'   geomask = NULL,
+#'   kernel.method = "adehabitat",
+#'   extend.extent = c(0, 0, 0, 0)
+#' )
+#' @title Dynamic Occurrence Densities Grid
+#' @description Create a grid with occurrence densities along one or two gridded environmental gradients.
+#' @param glob A two-column dataframe (or a vector) of the environmental values (in column) for background pixels of the whole study area (in row).
+#' @param glob1 A two-column dataframe (or a vector) of the environmental values (in column) for the background pixels of the species (in row).
+#' @param sp A two-column dataframe (or a vector) of the environmental values (in column) for the occurrences of the species (in row).
+#' @param R The resolution of the grid.
+#' @param th.sp The quantile used to delimit a threshold to exclude low species density values.
+#' @param th.env The quantile used to delimit a threshold to exclude low environmental density values of the study area.
+#' @param geomask A geographical mask to delimit the background extent if the analysis takes place in the geographical space.It can be a SpatialPolygon or a SpatRaster object. Note that the CRS should be the same as the one used for the points.
+#' @param kernel.method Method used to estimate the the kernel density. Currently, there are two methods: by default, it is the methode from 'adehabitat'. Method from the library 'ks' is also available.
+#' @param extend.extent Vector with extention values of the window size (see details).
+#' @details Using the scores of an ordination (or SDM prediction), create a grid z of RxR pixels (or a vector of R pixels when using scores of dimension 1 or SDM predictions) with occurrence densities. Only scores of one, or two dimensions can be used.
+#' \code{th.sp} is the quantile of the distribution of species density at occurrence sites.
+#' For example, if \code{th.sp} is set to 0.05, the species niche is drawn by including 95 percent of the species occurrences, removing the more marginal populations.
+#' Similarly, \code{th.env} is the quantile of the distribution of the environmental density at all sites of the study area.
+#' If \code{th.env} is set to 0.05, the delineation of the study area in the environmental space includes 95 percent  of the study area, removing the more marginal sites of the study area.
+#' By default, these thresholds are set to 0 but can be modified, depending on the importance of some marginal sites in the delineation of the species niche and/or the study area in the environmnental space. It is recommended to check if the shape of the delineated niche and study area corresponds to the shape of the plot of the PCA scores (or any other ordination techniques used to set the environmental space).
+#' Visualisation of the gridded environmental space can be done through the functions \code{\link[ecospat]{plot_niche_density}} or \code{\link[ecospat]{plot_niche_dynamics}}
+#' If you encounter a problem during your analyses, please first read the FAQ section of "Niche overlap" in the "Tools"" tab of \url{https://www.unil.ch/ecospat/home/menuguid/ecospat-resources.html}
+#' The argument \code{geomask} can be a SpatialPolygon or a SpatRaster object.
+#' Note that the CRS should be the same as the one used for the points.
+#'
+#' The parameter \code{extend.extent} allows modifying the extent of the grid. By default, the window covers from the minimum to the maximum value of the environmental values present in the study area. The vector \code{extend.extent} indicates how much you want to shift the x-minimal, x-maximal, y-minimal and y-maximal values respectively.
+#' @returns A grid z of RxR pixels (or a vector of R pixels) with z.uncor being the density of occurrence of the species, and z.cor the occupancy of the environment by the species (density of occurrences divided by the desinty of environment in the study area.
+#' @author Olivier Broennimann \email{olivier.broennimann@unil.ch} and Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @references Broennimann, O., M.C. Fitzpatrick, P.B. Pearman, B. Petitpierre, L. Pellissier, N.G. Yoccoz, W. Thuiller, M.J. Fortin, C. Randin, N.E. Zimmermann, C.H. Graham and A. Guisan. 2012. Measuring ecological niche overlap from occurrence and spatial environmental data. \emph{Global Ecology and Biogeography}, \bold{21}:481-497.
+#'
+#'
+#' Petitpierre, B., C. Kueffer, O. Broennimann, C. Randin, C. Daehler and A. Guisan. 2012. Climatic niche shifts are rare among terrestrial plant invaders. \emph{Science}, \bold{335}:1344-1348.
+#' @seealso \code{\link{plot_niche_dynamics}}
+#' @examples \donttest{
+#'
+#' library(ade4)
+#' library(terra)
+#'
+#' data(ecospat.testNiche)
+#' data(ecospat.testData)
+#'
+#' spp <- ecospat.testNiche
+#' clim <- ecospat.testData[2:8]
+#'
+#' occ.sp_test <- na.exclude(sample_envar(
+#'   dfsp = spp, colspxy = 2:3, colspkept = 1:3, dfvar = clim,
+#'   colvarxy = 1:2, colvar = "all", resolution = 25
+#' ))
+#'
+#' occ.sp <- cbind(occ.sp_test, spp[, 4]) # add species names
+#'
+#' # list of species
+#' sp.list <- levels(occ.sp[, 1])
+#' sp.nbocc <- c()
+#'
+#' for (i in 1:length(sp.list)) {
+#'   sp.nbocc <- c(sp.nbocc, length(which(occ.sp[, 1] == sp.list[i])))
+#' }
+#' # calculate the nb of occurences per species
+#'
+#' sp.list <- sp.list[sp.nbocc > 4] # remove species with less than 5 occurences
+#' nb.sp <- length(sp.list) # nb of species
+#' ls()
+#' # selection of variables to include in the analyses
+#' # try with all and then try only worldclim Variables
+#' Xvar <- c(3:7)
+#' nvar <- length(Xvar)
+#'
+#' # number of interation for the tests of equivalency and similarity
+#' iterations <- 100
+#' # resolution of the gridding of the climate space
+#' R <- 100
+#' #################################### PCA-ENVIRONMENT ##################################
+#' data <- rbind(occ.sp[, Xvar + 1], clim[, Xvar])
+#' w <- c(rep(0, nrow(occ.sp)), rep(1, nrow(clim)))
+#' library(ade4)
+#' pca.cal <- ade4::dudi.pca(data, row.w = w, center = TRUE, scale = TRUE, scannf = FALSE, nf = 2)
+#'
+#' ####### selection of species ######
+#' sp.list
+#' sp.combn <- combn(1:2, 2)
+#'
+#' for (i in 1:ncol(sp.combn)) {
+#'   row.sp1 <- which(occ.sp[, 1] == sp.list[sp.combn[1, i]]) # rows in data corresponding to sp1
+#'   row.sp2 <- which(occ.sp[, 1] == sp.list[sp.combn[2, i]]) # rows in data corresponding to sp2
+#'   name.sp1 <- sp.list[sp.combn[1, i]]
+#'   name.sp2 <- sp.list[sp.combn[2, i]]
+#'   # predict the scores on the axes
+#'   scores.clim <- pca.cal$li[(nrow(occ.sp) + 1):nrow(data), ] # scores for global climate
+#'   scores.sp1 <- pca.cal$li[row.sp1, ] # scores for sp1
+#'   scores.sp2 <- pca.cal$li[row.sp2, ] # scores for sp2
+#' }
+#' # calculation of occurence density and test of niche equivalency and similarity
+#' # with the default kernel method
+#' z1 <- niche_density(scores.clim, scores.clim, scores.sp1, R = 100)
+#' z2 <- niche_density(scores.clim, scores.clim, scores.sp2, R = 100)
+#'
+#' # calculation of occurence density and test of niche equivalency and similarity
+#' # with the ks kernel method
+#' z1.kde <- niche_density(scores.clim, scores.clim, scores.sp1, R = 100, kernel.method = "ks")
+#' z2.kde <- niche_density(scores.clim, scores.clim, scores.sp2, R = 100, kernel.method = "ks")
+#'
+#' par(mfrow = c(2, 2))
+#' plot(z1$z.uncor, main = "Sp1 with default kernel")
+#' plot(z1.kde$z.uncor, main = "Sp1 with KS kernel")
+#' plot(z2$z.uncor, main = "Sp2 with default kernel")
+#' plot(z2.kde$z.uncor, main = "Sp2 with KS kernel")
+#'
+#' z1.ext <- niche_density(scores.clim, scores.clim, scores.sp1, R = 100,
+#'   extend.extent = c(0,1,0,0))
+#'
+#' par(mfrow = c(1, 2))
+#' plot(z1$z.uncor, main = "Sp1 with default extent")
+#' plot(z1.ext$z.uncor, main = "Sp1 with extended extent")
+#' }
+#' @export ecospat.grid.clim.dyn
 ecospat.grid.clim.dyn <- function(glob, glob1, sp, R = 100, th.sp = 0,
                                   th.env = 0, geomask = NULL,
                                   kernel.method = "adehabitat",
@@ -244,6 +381,74 @@ ecospat.grid.clim.dyn <- function(glob, glob1, sp, R = 100, th.sp = 0,
 }
 ##################################################################################################
 
+#' @name plot_niche_dynamics
+#' @usage plot_niche_dynamics(
+#'   z1,
+#'   z2,
+#'   intersection = 0,
+#'   title = "",
+#'   name.axis1 = "Axis 1",
+#'   name.axis2 = "Axis 2",
+#'   interest = 1,
+#'   col.abn = "lightgreen",
+#'   col.unf = "green",
+#'   col.exp = "red",
+#'   col.stab = "blue",
+#'   col.pio = "pink",
+#'   col.NA = "grey",
+#'   colZ1 = "green3",
+#'   colZ2 = "red3",
+#'   transparency = 70,
+#'   ...
+#' )
+#'
+#' ecospat.plot.niche.dyn(
+#'   z1,
+#'   z2,
+#'   intersection = 0,
+#'   title = "",
+#'   name.axis1 = "Axis 1",
+#'   name.axis2 = "Axis 2",
+#'   interest = 1,
+#'   col.abn = "lightgreen",
+#'   col.unf = "green",
+#'   col.exp = "red",
+#'   col.stab = "blue",
+#'   col.pio = "pink",
+#'   col.NA = "grey",
+#'   colZ1 = "green3",
+#'   colZ2 = "red3",
+#'   transparency = 70,
+#'   ...
+#' )
+#' @title Plot of categories of Niche dynamics and Species Density
+#' @description Plot niche categories of niche dynamics between two species densities created by \code{niche_density}.
+#' @param z1 A gridclim object for the native distribution.
+#' @param z2 A gridclim object for the invaded range.
+#' @param intersection The quantile of the environmental density used to delimit marginal climates.
+#'   If \code{intersection=0}, the analysis is performed at the intersection between native and invaded range.
+#'   If \code{intersection=0.05}, the analysis is performed at the intersection of the 5th quantile of both native and invaded environmental densities
+#' @param title The title of the plot.
+#' @param name.axis1 A label for the first axis.
+#' @param name.axis2 A label for the second axis
+#' @param interest Choose which density to plot: if \code{interest=1}, plot native density, if \code{interest=2}, plot invasive density.
+#' @param col.abn The color used to depict the abandonment niche.
+#' @param col.unf The color used to depict the unfilling niche.
+#' @param col.exp The color used to depict the expansion niche.
+#' @param col.stab The color used to depict the stability niche.
+#' @param col.pio The color used to depict the pioneering niche.
+#' @param col.NA The color used to depict the environments outside of both niches.
+#' @param colZ1 The color used to delimit the native extent.
+#' @param colZ2 The color used to delimit the invaded extent.
+#' @param transparency A value between 0 and 100 to set the transparency level of the niche categories
+#' @param ... Additional arguments are ignored.
+#' @details Using the default colors, the plot will show the niche stability in blue, niche expansion in red, and niche unfilling in green.
+#' The solid contour line indicates the extent of environmental conditions that exists in the native and invaded ranges;
+#' the dotted contour line indicates the quantile indicated by the \code{quant} argument.
+#' The densities of occurrences are displayed using gray shading. This shading shows occurences in the native or
+#' invaded range only, as determined by the value of the \code{interest} argument.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @export ecospat.plot.niche.dyn
 ecospat.plot.niche.dyn <- function(z1, z2, intersection=0, title = "", name.axis1 = "Axis 1",
                                    name.axis2 = "Axis 2", interest = 1, 
                                    col.abn = "lightgreen", col.unf = "green",
@@ -384,6 +589,21 @@ ecospat.plot.niche.dyn <- function(z1, z2, intersection=0, title = "", name.axis
 
 ##################################################################################################
 
+#' @name shift_centroids
+#' @usage shift_centroids(sp1, sp2, clim1, clim2, col = "red")
+#'
+#' ecospat.shift.centroids(sp1, sp2, clim1, clim2, col = "red")
+#' @title Draw Centroid Arrows
+#' @description Draw arrows linking the centroid of the native and exotic (non-native) distribution (continuous line) and between native and invaded extent (dashed line).
+#' @param sp1 The scores of the species native distribution along the the two first axes of the PCA.
+#' @param sp2 The scores of the species invasive distribution along the the two first axes of the PCA.
+#' @param clim1 The scores of the entire native extent along the the two first axes of the PCA.
+#' @param clim2 The scores of the entire invaded extent along the the two first axes of the PCA.
+#' @param col Colour of the arrow.
+#' @details Allows to visualize the shift of the niche centroids of the species and the centroids of the climatic conditions in the study area. To compare invasive species niche, the arrow links the centroid of the native and inasive distribution (continuous line) and between native and invaded extent (dashed line).
+#' @returns Arrow on the overlap test plot
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @export ecospat.shift.centroids
 ecospat.shift.centroids <- function(sp1, sp2, clim1, clim2, col = "red") {
   if (ncol(as.matrix(sp1)) == 2) {
     arrows(median(sp1[, 1]), median(sp1[, 2]), median(sp2[, 1]), median(sp2[
@@ -408,6 +628,26 @@ ecospat.shift.centroids <- function(sp1, sp2, clim1, clim2, col = "red") {
 
 ##################################################################################################
 
+#' @name niche_dynamics
+#' @usage niche_dynamics(z1, z2, intersection = 0)
+#'
+#' ecospat.niche.dyn.index(z1, z2, intersection = 0)
+#' @title Niche Pioneering, Expansion, Stability, Unfilling and Abandonment
+#' @description Calculate niche Pioneering, Expansion, Stability, Unfilling and Abandonment.
+#' @param z1 A gridclim object for the native distribution.
+#' @param z2 A gridclim object for the invaded range.
+#' @param intersection The quantile of the environmental density used to remove marginal climates.
+#'   If \code{intersection=0}, the analysis is performed at the intersection between native and invaded range.
+#'   If \code{intersection=0.05}, the analysis is performed at the intersection of the 5th quantile of both native and invaded environmental densities.
+#' @details The function allows to perform niche dynamics analyses between two species. Originally based on Expansion, Stability and Unfilling indices as proposed in Guisan et al. 2014, it now includes the quantification of categories of niche dynamics proposed by Atwater et al. 2018, where the Pioneering niche represents the part of the niche Expansion in the invaded range that corresponds to environments not present in the native range and the Abandonment niche the part of the Unfilling niche in the native range that corresponds to environments not present in the invaded range. If you encounter a problem during your analyses, please first read the FAQ section of "Niche overlap" in the "Tools"" tab of \url{https://www.unil.ch/ecospat/home/menuguid/ecospat-resources.html}
+#' @returns A list of three objects: a rast object which classifies each pixels of the environmental space into Pioneering, Expansion, Stability, Unfilling or Abandonment Niche. A vector with the Expansion, Stability and Unfilling index values as proposed in Guisan et al. 2014. A vector with the count of pixels for each of the five niche dynamics categories.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}, Olivier Broennimann \email{olivier.broennimann@unil.ch}
+#' @seealso \code{\link{niche_density}}
+#' @references Guisan, A., Petitpierre, B., Broennimann, O., Daehler, C., Kueffer, C. 2014. Unifying niche shift studies: insights from biological invasions.
+#' \emph{Trends in ecology and Ecolution}, \bold{29},260-269.
+#'
+#' Atwater, D.Z., Ervine, C. and Barney J.N. 2018. Climatic niche shifts are common in introduced plants. \emph{Nature ecology and Evolution}, \bold{2}, 34-43.
+#' @export ecospat.niche.dyn.index
 ecospat.niche.dyn.index <- function(z1, z2, intersection = 0) {
   w1.full <- as.matrix(z1$w) # native environmental distribution mask
   w2.full <- as.matrix(z2$w) # invaded environmental distribution mask
@@ -482,6 +722,88 @@ ecospat.niche.dyn.index <- function(z1, z2, intersection = 0) {
 
 ##################################################################################################
 
+#' @name niche_margin
+#' @usage niche_margin(
+#'   z,
+#'   th.quant = 0,
+#'   kern.method = "adehabitat",
+#'   bootstrap = FALSE,
+#'   bootstrap.rep = 100,
+#'   bootstrap.ncore = 1
+#' )
+#'
+#' ecospat.margin(
+#'   z,
+#'   th.quant = 0,
+#'   kern.method = "adehabitat",
+#'   bootstrap = FALSE,
+#'   bootstrap.rep = 100,
+#'   bootstrap.ncore = 1
+#' )
+#' @title Delineation of the distribution's margin and its uncertainty
+#' @description Estimate the margin of the distribution in the bi-dimensional environmental space based on bootstrapped kernel density estimation the percentage of the distribution included within the margin.
+#' @param z object (list) resulting from the function \code{niche_density}
+#' @param th.quant The quantile (between 0 and 1) used to delimit a threshold to exclude low species density values (see details)
+#' @param kern.method Method used to draw the kernel density estimation. it can be "adehabitat" (default) or "ks"
+#' @param bootstrap Boolean. If \code{TRUE}, a confidence interval based on bootstrap is estimated for the margin of the distribution
+#' @param bootstrap.rep Number of resamplings if the boostrap is selected.
+#' @param bootstrap.ncore Number of cores to use for parallelization if the boostrap estimation is selected.
+#' @details \code{th.quant} is the quantile of the distribution of species density at occurrence sites.
+#' For example, if \code{th.quant} is set to 0.05, the margin of the distribution is drawn by including 95 percent of the species occurrences, removing the more marginal populations. If \code{th.quant} is set to 0, the margin of the distribution is the minimal envelope including 100 percent of the species occurrences.
+#' The bootstrap estimation of the margin allows representing the uncertainty around this margin. By default it returns a contour covering a 95 percents confidence interval (CI), but you can easily choose a custom CI.
+#' @returns a list with $niche.envelope = a SpatRaster of the niche envelope including the distribution, $niche.contour = a SpatiaLine object of the margin, $niche.density = a SpatRaster of the niche density within the niche envelope.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @seealso \code{\link{plot_niche_dynamics}}
+#' @examples \donttest{
+#'
+#' library(ade4)
+#' library(terra)
+#'
+#' data(ecospat.testData)
+#'
+#' sp1 <- ecospat.testData[ecospat.testData$Bromus_erectus == 1, 1:8] # species occurences
+#' clim <- ecospat.testData[4:8] # environment of the study area
+#'
+#' #################################### PCA-ENVIRONMENT ##################################
+#' library(ade4)
+#' pca.cal <- ade4::dudi.pca(clim, center = TRUE, scale = TRUE, scannf = FALSE, nf = 2)
+#'
+#' ####### projection of the species distribution into the environmental space ######
+#' # predict the scores on the axes
+#' scores.clim <- pca.cal$li # scores for global climate
+#' scores.sp1 <- ade4::suprow(pca.cal, sp1[, 4:8])$li # scores for sp1
+#'
+#' z1 <- niche_density(scores.clim, scores.clim, scores.sp1, R = 100,
+#'   extend.extent = c(0, 1, 0, 0))
+#'
+#' ####### estimate the margin ######
+#' z1.margin <- niche_margin(z1, th.quant = 0, bootstrap = FALSE) # including all occurrences
+#' z1.95margin <- niche_margin(z1, th.quant = 0.05,
+#'   bootstrap = FALSE) # including 95 percent of the occurrences
+#' z1.bootstrap.margin <- niche_margin(z1,th.quant = 0,
+#'   bootstrap = TRUE, bootstrap.rep = 100) # bootstrap estimation of the niche limit
+#'
+#' ####### plot the margin and its uncertainty ######
+#' plot(z1.margin$niche.density) # plot of the niche density
+#' points(z1$sp) # with species occurences
+#' lines(z1.margin$niche.contour) # limit of the margin if you include all the distribution
+#' lines(z1.95margin$niche.contour, col = 2) # limit of the margin if you exclude the
+#'                                                   # 5 percents of the most marginal distribution
+#' lines(z1.bootstrap.margin$niche.contour, col = 2, lty = "dotted")
+#'       # limit of the niche based on the 95 percent CI of the bootstrap
+#'
+#' par(mfrow=c(1,2))
+#' plot(z1.bootstrap.margin$niche.envelope, main = "Margin uncertainty",
+#'   legend.args=list(text="CI", cex = 0.8)) # shows uncertainty of niche margin in SpatRaster mode
+#' points(z1$sp) # with species occurences
+#' # shows the uncertainty of the niche limit in vector mode
+#' boot<-terra::as.contour(z1.bootstrap.margin$niche.envelope)
+#' plot(boot, col = gray(10:1 / 10), main = "Margin uncertainty")
+#' # select a customized confidence interval (here for example 80 percent)
+#' confInt80 <- terra::as.polygons(z1.bootstrap.margin$niche.envelope >= 50, dissolve = TRUE)
+#' lines(confInt80, lty = "dotted", col = 2)
+#' }
+#' @export ecospat.margin
 ecospat.margin <- function(z, th.quant = 0, kern.method = "adehabitat",
                            bootstrap = FALSE, bootstrap.rep = 100, bootstrap.ncore = 1) {
   if (!requireNamespace("dplyr", quietly = TRUE)) {

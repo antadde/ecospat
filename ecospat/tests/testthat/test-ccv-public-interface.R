@@ -1,3 +1,6 @@
+ccv.canonical.topics <- c("ccv_create_data_split_table", "ccv_modeling",
+                          "ccv_community_evaluation_bin", "ccv_community_evaluation_prob")
+
 ccv.public.topics <- c("ecospat.CCV.createDataSplitTable", "ecospat.CCV.modeling",
                        "ecospat.CCV.communityEvaluation.bin", "ecospat.CCV.communityEvaluation.prob")
 
@@ -26,22 +29,15 @@ test_that("CCV public signatures preserve defaults except the approved native ES
 })
 
 test_that("CCV help pages parse and accurately document public arguments", {
-  for (topic in ccv.public.topics) {
-    rd <- ecospat.test.rd(topic)
-    expect_s3_class(rd,"Rd")
-    expect_length(tools::checkRd(rd),0L)
+  for (i in seq_along(ccv.public.topics)) {
+    topic <- ccv.public.topics[i]
+    rd <- ecospat.expect.shared.help(topic, ccv.canonical.topics[i])
+    expect_length(tools::checkRd(rd), 0L)
     tag <- function(name) Filter(function(x) identical(attr(x,"Rd_tag"),name),rd)
-    expect_identical(trimws(paste(unlist(tag("\\alias")),collapse="")),topic)
-    usage <- parse(text=paste(unlist(tag("\\usage")),collapse=""))
-    expect_identical(as.character(usage[[1]][[1]]),topic)
     documented <- vapply(Filter(function(x) identical(attr(x,"Rd_tag"),"\\item"),
       tag("\\arguments")[[1]]),function(x) paste(unlist(x[[1]]),collapse=""),character(1))
     documented <- trimws(unlist(strsplit(documented,",",fixed=TRUE)))
     expect_setequal(documented,names(formals(getExportedValue("ecospat",topic))))
-    signature <- trimws(paste(unlist(tag("\\usage")),collapse=""))
-    documented.fun <- eval(parse(text=paste0("function",
-      substring(signature,nchar(topic)+1L)," NULL")))
-    expect_identical(formals(documented.fun),formals(getExportedValue("ecospat",topic)))
   }
 })
 
@@ -57,20 +53,20 @@ test_that("published CCV examples run through public native functions and clean 
     "singleSpecies.calibrationSites.ensemblePredictions","singleSpecies.evaluationSites.ensemblePredictions",
     "allSites.averagePredictions.cali","allSites.averagePredictions.eval")
   before <- getwd()
-  for (topic in ccv.public.topics) {
+  for (topic in ccv.canonical.topics) {
     code.file <- tempfile(fileext=".R")
     tools::Rd2ex(ecospat.test.rd(topic),out=code.file)
     code <- readLines(code.file);unlink(code.file)
     expect_false(any(grepl("biomod2|donttest|dontrun",code)))
     seen <- new.env(parent=emptyenv());seen$paths<-character();seen$calls<-character()
     env <- new.env(parent=asNamespace("ecospat"))
-    env$ecospat.CCV.createDataSplitTable <- function(...) {
+    env$ccv_create_data_split_table <- function(...) {
       value<-ecospat::ecospat.CCV.createDataSplitTable(...)
       seen$calls<-c(seen$calls,"partition")
       expect_true(is.matrix(value));expect_type(value,"logical")
       value
     }
-    env$ecospat.CCV.modeling <- function(...) {
+    env$ccv_modeling <- function(...) {
       seen$paths<-c(seen$paths,getwd())
       contents <- list.files(all.files = TRUE, no.. = TRUE, recursive = TRUE)
       caller <- getwd()
@@ -90,7 +86,7 @@ test_that("published CCV examples run through public native functions and clean 
     }
     for (kind in c("bin","prob")) local({
       k<-kind
-      env[[paste0("ecospat.CCV.communityEvaluation.",k)]]<-function(ccv.modeling.data,...) {
+      env[[paste0("ccv_community_evaluation_",k)]]<-function(ccv.modeling.data,...) {
         fun<-getExportedValue("ecospat",paste0("ecospat.CCV.communityEvaluation.",k))
         value<-fun(ccv.modeling.data,...)
         seen$calls<-c(seen$calls,k)
@@ -108,10 +104,10 @@ test_that("published CCV examples run through public native functions and clean 
     expect_identical(getwd(),before)
     expect_true(all(seen$paths == before))
     expected<-switch(topic,
-      ecospat.CCV.createDataSplitTable="partition",
-      ecospat.CCV.modeling=c("partition","model","bin","prob"),
-      ecospat.CCV.communityEvaluation.bin=c("partition","model","bin"),
-      ecospat.CCV.communityEvaluation.prob=c("partition","model","prob"))
+      ccv_create_data_split_table="partition",
+      ccv_modeling=c("partition","model","bin","prob"),
+      ccv_community_evaluation_bin=c("partition","model","bin"),
+      ccv_community_evaluation_prob=c("partition","model","prob"))
     expect_identical(seen$calls,expected)
   }
 })

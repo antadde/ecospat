@@ -211,6 +211,47 @@
 # 
 # ############ CV-GLM ##
 
+#' @name cv_glm
+#' @usage cv_glm(glm.obj, K = 10, cv.lim = 10, jack.knife = FALSE, verbose = FALSE)
+#'
+#' ecospat.cv.glm(
+#'   glm.obj,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#' @title GLM Cross Validation
+#' @description K-fold and leave-one-out cross validation for GLM.
+#' @param glm.obj Any calibrated GLM object with a binomial error distribution.
+#' @param K Number of folds. 10 is recommended; 5 for small data sets.
+#' @param cv.lim Minimum number of presences required to perform the K-fold cross-validation.
+#' @param jack.knife If TRUE, then the leave-one-out / jacknife cross-validation is performed instead of the 10-fold cross-validation.
+#' @param verbose Boolean indicating whether to print progress output during calculation. Default is FALSE.
+#' @details This function takes a calibrated GLM object with a binomial error distribution and returns predictions from a stratified 10-fold cross-validation or a leave-one-out / jack-knived cross-validation. Stratified means that the original prevalence of the presences and absences in the full dataset is conserved in each fold.
+#' @returns Returns a dataframe with the observations (obs) and the corresponding predictions by cross-validation or jacknife.
+#' @references Randin, C.F., T. Dirnbock, S. Dullinger, N.E. Zimmermann, M. Zappa and A. Guisan. 2006. Are niche-based species distribution models transferable in space? \emph{Journal of Biogeography}, \bold{33}, 1689-1703.
+#'
+#' Pearman, P.B., C.F. Randin, O. Broennimann, P. Vittoz, W.O. van der Knaap, R. Engler, G. Le Lay, N.E. Zimmermann and A. Guisan. 2008. Prediction of plant species distributions across six millennia. \emph{Ecology Letters}, \bold{11}, 357-369.
+#' @author Christophe Randin \email{christophe.randin@unibas.ch} and Antoine Guisan \email{antoine.guisan@unil.ch}
+#' @examples \donttest{
+#'
+#' if(require("rms",quietly=TRUE)){
+#'   data('ecospat.testData')
+#'
+#'   # data for Soldanella alpina
+#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#'   # glm model for Soldanella alpina
+#'
+#'   glm.Solalp <- glm(Soldanella_alpina ~ pol(ddeg,2) + pol(mind,2) + pol(srad,2) + pol(slp,2)
+#'       + pol(topo,2), data = data.Solalp, family = binomial)
+#'
+#'   # cross-validated predictions
+#'   glm.pred <- cv_glm (glm.obj=glm.Solalp , K=10, cv.lim=10, jack.knife=FALSE)
+#' }
+#' }
+#' @export ecospat.cv.glm
 ecospat.cv.glm <- function(glm.obj, K = 10, cv.lim = 10, jack.knife = FALSE, verbose = FALSE) {
   # CONTROL IF THE NUMBER OF OBSERVATIONS IS SUFFICIENT
   data.cv <- glm.obj$data
@@ -471,6 +512,53 @@ ecospat.cv.glm <- function(glm.obj, K = 10, cv.lim = 10, jack.knife = FALSE, ver
 ############ CV-GBM ##
 
 
+#' @name cv_gbm
+#' @usage cv_gbm(
+#'   gbm.obj,
+#'   data.cv,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#'
+#' ecospat.cv.gbm(
+#'   gbm.obj,
+#'   data.cv,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#' @title GBM Cross Validation
+#' @description K-fold and leave-one-out cross validation for GBM.
+#' @param gbm.obj A calibrated GBM object with a binomial error distribution. Attention: users have to tune model input parameters according to their study!
+#' @param data.cv A dataframe object containing the calibration data set with the same names for response and predictor variables.
+#' @param K Number of folds. 10 is recommended; 5 for small data sets.
+#' @param cv.lim Minimum number of presences required to perform the K-fold cross-validation.
+#' @param jack.knife If TRUE, then the leave-one-out / jacknife cross-validation is performed instead of the 10-fold cross-validation.
+#' @param verbose Boolean indicating whether to print progress output during calculation. Default is FALSE.
+#' @details This function takes a calibrated GBM object with a binomial error distribution and returns predictions from a stratified 10-fold cross-validation or a leave-one-out / jack-knived cross-validation. Stratified means that the original prevalence of the presences and absences in the full dataset is conserved in each fold.
+#' @returns Returns a dataframe with the observations (obs) and the corresponding predictions by cross-validation or jacknife.
+#' @references Randin, C.F., T. Dirnbock, S. Dullinger, N.E. Zimmermann, M. Zappa and A. Guisan. 2006. Are niche-based species distribution models transferable in space? \emph{Journal of Biogeography}, \bold{33}, 1689-1703.
+#'
+#'
+#' Pearman, P.B., C.F. Randin, O. Broennimann, P. Vittoz, W.O. van der Knaap, R. Engler, G. Le Lay, N.E. Zimmermann and A. Guisan. 2008. Prediction of plant species distributions across six millennia. \emph{Ecology Letters}, \bold{11}, 357-369.
+#' @author Christophe Randin \email{christophe.randin@unibas.ch} and Antoine Guisan \email{antoine.guisan@unil.ch}
+#' @examples library(gbm)
+#' data('ecospat.testData')
+#'
+#' # data for Soldanella alpina
+#' data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#' # gbm model for Soldanella alpina
+#' gbm.Solalp <- gbm::gbm(Soldanella_alpina ~ ., data = data.Solalp,
+#'                   distribution = "bernoulli", cv.folds = 10, n.cores=2)
+#'
+#' # cross-validated predictions
+#' gbm.pred <- cv_gbm (gbm.obj= gbm.Solalp,data.Solalp,
+#'                             K=10, cv.lim=10, jack.knife=FALSE)
+#' @export ecospat.cv.gbm
 ecospat.cv.gbm <- function(gbm.obj, data.cv, K = 10, cv.lim = 10, jack.knife = FALSE, verbose = FALSE) {
 
 
@@ -595,6 +683,59 @@ ecospat.cv.gbm <- function(gbm.obj, data.cv, K = 10, cv.lim = 10, jack.knife = F
 ############### CV-MaxEnt ##
 
 
+#' @name cv_me
+#' @usage cv_me(
+#'   data.cv.me,
+#'   name.sp,
+#'   names.pred,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#'
+#' ecospat.cv.me(
+#'   data.cv.me,
+#'   name.sp,
+#'   names.pred,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#' @title Maxent Cross Validation
+#' @description K-fold and leave-one-out cross validation for Maxent.
+#' @param data.cv.me A dataframe object containing the calibration data set of a Maxent object to validate with the same names for response and predictor variables.
+#' @param name.sp Name of the species / response variable.
+#' @param names.pred Names of the predicting variables.
+#' @param K Number of folds. 10 is recommended; 5 for small data sets.
+#' @param cv.lim Minimum number of presences required to perform the K-fold cross-validation.
+#' @param jack.knife If TRUE, then the leave-one-out / jacknife cross-validation is performed instead of the 10-fold cross-validation.
+#' @param verbose Boolean indicating whether to print progress output during calculation. Default is FALSE.
+#' @details This function takes a calibrated Maxent object with a binomial error distribution and returns predictions from a stratified 10-fold cross-validation or a leave-one-out / jack-knived cross-validation. Stratified means that the original prevalence of the presences and absences in the full dataset is conserved in each fold.
+#' @returns Returns a dataframe with the observations (obs) and the corresponding predictions by cross-validation or jacknife.
+#' @references Randin, C.F., T. Dirnbock, S. Dullinger, N.E. Zimmermann, M. Zappa and A. Guisan. 2006. Are niche-based species distribution models transferable in space? \emph{Journal of Biogeography}, \bold{33}, 1689-1703.
+#'
+#'
+#' Pearman, P.B., C.F. Randin, O. Broennimann, P. Vittoz, W.O. van der Knaap, R. Engler, G. Le Lay, N.E. Zimmermann and A. Guisan. 2008. Prediction of plant species distributions across six millennia. \emph{Ecology Letters}, \bold{11}, 357-369.
+#' @author Christophe Randin \email{christophe.randin@unibas.ch} and Antoine Guisan \email{antoine.guisan@unil.ch}
+#' @examples \donttest{
+#' data('ecospat.testData')
+#'
+#' # data for Soldanella alpina
+#' data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#' # maxent modelling and cross-validated predictions
+#'
+#' # path to maxent.jar file
+#' path<- paste0(system.file(package="dismo"), "/java/maxent.jar")
+#'
+#' if (file.exists(path) & require(rJava)) {
+#'   me.pred <- cv_me(data.Solalp, names(data.Solalp)[1],
+#'              names(data.Solalp)[-1], K = 10, cv.lim = 10, jack.knife = FALSE)
+#'   }
+#' }
+#' @export ecospat.cv.me
 ecospat.cv.me <- function(data.cv.me, name.sp, names.pred,
                           K = 10, cv.lim = 10,
                           jack.knife = FALSE, verbose = FALSE) {
@@ -728,6 +869,51 @@ ecospat.cv.me <- function(data.cv.me, name.sp, names.pred,
 
 ########### CV-RF ##
 
+#' @name cv_rf
+#' @usage cv_rf(
+#'   rf.obj,
+#'   data.cv,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#'
+#' ecospat.cv.rf(
+#'   rf.obj,
+#'   data.cv,
+#'   K = 10,
+#'   cv.lim = 10,
+#'   jack.knife = FALSE,
+#'   verbose = FALSE
+#' )
+#' @title RandomForest Cross Validation
+#' @description K-fold and leave-one-out cross validation for randomForest.
+#' @param rf.obj A fitted two-class \code{randomForest} classification model with a binary 0/1 response, aligned with \code{data.cv}.
+#' @param data.cv A dataframe object containing the calibration data set with the same names for response and predictor variables.
+#' @param K Number of folds. 10 is recommended; 5 for small data sets.
+#' @param cv.lim Minimum number of presences required to perform the K-fold cross-validation.
+#' @param jack.knife If TRUE, then the leave-one-out / jacknife cross-validation is performed instead of K-fold cross-validation.
+#' @param verbose Boolean indicating whether to print progress output during calculation. Default is FALSE.
+#' @details This function takes a fitted two-class randomForest classification model and returns predictions from a stratified K-fold cross-validation or a leave-one-out / jack-knived cross-validation. Stratified means that the original prevalence of the presences and absences in the full dataset is conserved in each fold.
+#' @returns Returns a dataframe with the observations (obs) and the corresponding predictions by cross-validation or jackknife.
+#' @references Randin, C.F., T. Dirnbock, S. Dullinger, N.E. Zimmermann, M. Zappa and A. Guisan. 2006. Are niche-based species distribution models transferable in space? \emph{Journal of Biogeography}, \bold{33}, 1689-1703.
+#'
+#'
+#' Pearman, P.B., C.F. Randin, O. Broennimann, P. Vittoz, W.O. van der Knaap, R. Engler, G. Le Lay, N.E. Zimmermann and A. Guisan. 2008. Prediction of plant species distributions across six millennia. \emph{Ecology Letters}, \bold{11}, 357-369.
+#' @author Christophe Randin \email{christophe.randin@wsl.ch} and Antoine Guisan \email{antoine.guisan@unil.ch},
+#' with contributions from Antoine Adde \email{antoine.adde@unil.ch}.
+#' @examples if (requireNamespace("randomForest", quietly = TRUE)) {
+#'   data('ecospat.testData')
+#'
+#'   # data for Soldanella alpina
+#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#'   rf.Solalp <- randomForest::randomForest(x = data.Solalp[,-1], y = as.factor(data.Solalp[,1]))
+#'   rf.pred <- cv_rf(rf.Solalp, data.Solalp, K = 10, cv.lim = 10,
+#'                            jack.knife = FALSE, verbose = FALSE)
+#' }
+#' @export ecospat.cv.rf
 ecospat.cv.rf <- function(rf.obj, data.cv, K = 10, cv.lim = 10, jack.knife = FALSE, verbose = FALSE) {
 
   # CONTROL IF THE NUMBER OF OBSERVATIONS IS SUFFICIENT
@@ -852,6 +1038,38 @@ ecospat.cv.rf <- function(rf.obj, data.cv, K = 10, cv.lim = 10, jack.knife = FAL
 
 ################ Permut-GLM ##
 
+#' @name permut_glm
+#' @usage permut_glm(glm.obj, nperm, verbose = FALSE)
+#'
+#' ecospat.permut.glm(glm.obj, nperm, verbose = FALSE)
+#' @title GLM Permutation Function
+#' @description A permutation function to get p-values on GLM coefficients and deviance.
+#' @param glm.obj Any calibrated GLM or GAM object with a binomial error distribution.
+#' @param nperm The number of permutations in the randomization process.
+#' @param verbose Boolean indicating whether to print progress output during calculation. Default is FALSE.
+#' @details Rows of the response variable are permuted and a new GLM is calibrated as well as deviance, adjusted deviance and coefficients are calculated. These random parameters are compared to the true parameters in order to derive p-values.
+#' @returns Return p-values that are how the true parameters of the original model deviate from the disribution of the random parameters. A p-value of zero means that the true parameter is completely outside the random distribution.
+#' @references Hastie, T., R. Tibshirani and J. Friedman. 2001. \emph{Elements of Statistical Learning; Data Mining, Inference, and Prediction}, Springer-Verlag, New York.
+#'
+#' Legendre, P. and L. Legendre. 1998. \emph{Numerical Ecology}, 2nd English edition. Elsevier Science BV, Amsterdam.
+#' @author Christophe Randin \email{christophe.randin@unibas.ch}, Antoine Guisan \email{antoine.guisan@unil.ch} and Trevor Hastie
+#' @examples \donttest{
+#' if(require("rms",quietly=TRUE)){
+#'   data('ecospat.testData')
+#'
+#'   # data for Soldanella alpina
+#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#'   # glm model for Soldanella alpina
+#'
+#'   glm.Solalp <- glm(Soldanella_alpina ~ pol(ddeg,2) + pol(mind,2) + pol(srad,2) + pol(slp,2)
+#'       + pol(topo,2), data = data.Solalp, family = binomial)
+#'
+#'   # p-values
+#'   permut_glm (glm.Solalp, 1000)
+#' }
+#' }
+#' @export ecospat.permut.glm
 ecospat.permut.glm <- function(glm.obj, nperm, verbose = FALSE) {
   D2 <- function(glmobj) {
     go <- glmobj
@@ -942,6 +1160,35 @@ ecospat.permut.glm <- function(glm.obj, nperm, verbose = FALSE) {
 ##################################################################################################################################
 
 ############## Var.part ##
+#' @name model_varpart
+#' @usage model_varpart(model.1, model.2, model.12)
+#'
+#' ecospat.varpart(model.1, model.2, model.12)
+#' @title Variation Partitioning For GLM Or GAM
+#' @description Perform variance partitioning for binomial GLM or GAM based on the deviance of two groups or predicting variables.
+#' @param model.1 GLM / GAM calibrated on the first group of variables.
+#' @param model.2 GLM / GAM calibrated on the second group of variables.
+#' @param model.12 GLM / GAM calibrated on all variables from the two groups.
+#' @details The deviance is calculated with the adjusted geometric mean squared improvement rescaled for a maximum of 1.
+#' @returns Return the four fractions of deviance as in Randin et al. 2009: partial deviance of model 1 and 2, joined deviance and unexplained deviance.
+#' @author Christophe Randin \email{christophe.randin@unibas.ch}, Helene Jaccard and Nigel Gilles Yoccoz
+#' @references Randin, C.F., H. Jaccard, P. Vittoz, N.G. Yoccoz and A. Guisan. 2009. Land use improves spatial predictions of mountain plant abundance but not presence-absence. \emph{Journal of Vegetation Science}, \bold{20}, 996-1008.
+#' @examples if(require("rms",quietly=TRUE)){
+#'   data('ecospat.testData')
+#'
+#'   # data for Soldanella alpina and Achillea millefolium
+#'   data.Solalp<- ecospat.testData[c("Soldanella_alpina","ddeg","mind","srad","slp","topo")]
+#'
+#'   # glm models for Soldanella alpina
+#'
+#'   glm.Solalp1 <- glm("Soldanella_alpina ~ pol(ddeg,2) + pol(mind,2) + pol(srad,2)",
+#'                   data = data.Solalp, family = binomial)
+#'   glm.Solalp2 <- glm("Soldanella_alpina ~ pol(slp,2) + pol(topo,2)",
+#'                   data = data.Solalp, family = binomial)
+#'
+#'   model_varpart (model.1= glm.Solalp1, model.2= glm.Solalp2, model.12= glm.Solalp2)
+#' }
+#' @export ecospat.varpart
 ecospat.varpart <- function(model.1, model.2, model.12) {
   vect.estim <- c("D2.model.1", "D2.model.2", "D2.Joined.Contrib.1.2.", "D2.Unexplained")
   mat.estim <- matrix(0, length(vect.estim), 1, dimnames = list(vect.estim, "Deviance"))

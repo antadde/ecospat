@@ -25,17 +25,13 @@ test_that("native optional defaults retain metadata, automatic splits and serial
     expect_equal(unname(predict(reloaded$mymodels[[pair]]$Full,input$predictors,type="response")),
       unname(fit$predictions[[pair]][,"Full"]))
   }
-  rd <- ecospat.test.rd("ecospat.ESM.Modeling")
-  expect_length(tools::checkRd(rd),0L)
-  tag <- function(name) Filter(function(x) identical(attr(x,"Rd_tag"),name),rd)
-  signature <- trimws(paste(unlist(tag("\\usage")),collapse=""))
-  documented <- eval(parse(text=paste0("function",substring(signature,nchar("ecospat.ESM.Modeling")+1L)," NULL")))
-  expect_identical(formals(documented),formals(ecospat::ecospat.ESM.Modeling))
+  rd <- ecospat.expect.shared.help("ecospat.ESM.Modeling", "esm_modeling")
+  expect_length(tools::checkRd(rd), 0L)
 })
 
 test_that("native ESM modeling help example runs and cleans up its workspace", {
   withr::local_preserve_seed()
-  rd <- ecospat.test.rd("ecospat.ESM.Modeling")
+  rd <- ecospat.test.rd("esm_modeling")
   file <- tempfile(fileext=".R");on.exit(unlink(file),add=TRUE)
   tools::Rd2ex(rd,out=file)
   expect_false(any(grepl("biomod2|donttest|dontrun",readLines(file))))
@@ -49,19 +45,11 @@ test_that("native ESM modeling help example runs and cleans up its workspace", {
 })
 
 test_that("native ensemble help matches the preserved public defaults", {
-  rd <- ecospat.test.rd("ecospat.ESM.EnsembleModeling")
-  expect_length(tools::checkRd(rd),0L)
-  tag <- function(name)Filter(function(x)identical(attr(x,"Rd_tag"),name),rd)
-  signature <- trimws(paste(unlist(tag("\\usage")),collapse=""))
-  documented <- eval(parse(text=paste0("function",substring(signature,nchar("ecospat.ESM.EnsembleModeling")+1L)," NULL")))
-  expect_identical(formals(documented),formals(ecospat::ecospat.ESM.EnsembleModeling))
+  rd <- ecospat.expect.shared.help("ecospat.ESM.EnsembleModeling", "esm_ensemble_modeling")
+  expect_length(tools::checkRd(rd), 0L)
 })
 
 test_that("native projection help matches its unchanged public signature", {
-  rd <- ecospat.test.rd("ecospat.ESM.Projection")
-  expect_length(tools::checkRd(rd),0L)
-  tag <- function(name) Filter(function(x) identical(attr(x,"Rd_tag"),name),rd)
-  signature <- trimws(paste(unlist(tag("\\usage")),collapse=""))
-  documented <- eval(parse(text=paste0("function",substring(signature,nchar("ecospat.ESM.Projection")+1L)," NULL")))
-  expect_identical(formals(documented),formals(ecospat::ecospat.ESM.Projection))
+  rd <- ecospat.expect.shared.help("ecospat.ESM.Projection", "esm_projection")
+  expect_length(tools::checkRd(rd), 0L)
 })

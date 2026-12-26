@@ -405,3 +405,25 @@ DOCUMENTATION
 * Revised the ecospat.boyce() help page, explaining the interpretation of
   Boyce scores and P/E curves, moving windows and fixed classes, input
   requirements and undefined results, with reproducible examples.
+
+PUBLIC API
+
+* Introduced a consistent naming convention for all 68 public
+  functions, using lowercase names without the ecospat. prefix
+  and underscores between words (e.g. boyce(), esm_modeling()
+  and niche_density()).
+* Harmonized the names of ecological niche analysis and plotting
+  functions to improve consistency and discoverability.
+* All 68 historical function names remain available as aliases,
+  with identical arguments, defaults, implementation and help
+  pages for each historical and new name. No changes to existing
+  scripts are required as a result of the renaming itself.
+* Updated examples and vignettes to use the new function names.
+  The "Public function names in ecospat" vignette provides the
+  complete correspondence table.
+
+DOCUMENTATION INFRASTRUCTURE
+
+* Migrated all package documentation and NAMESPACE generation
+  to roxygen2, facilitating future development and maintenance.
+  Existing help topics and dataset names are preserved.

@@ -38,6 +38,19 @@ panel.smooth <- function(x, y, col = par("col"), bg = NA, pch = par("pch"), cex 
 
 
 
+#' @name cor_plot
+#' @usage cor_plot(data)
+#'
+#' ecospat.cor.plot(data)
+#' @title Correlation Plot
+#' @description A scatter plot of matrices, with bivariate scatter plots below the diagonal, histograms on the diagonal, and the Pearson correlation above the diagonal. Useful for descriptive statistics of small data sets (better with less than 10 variables).
+#' @param data A dataframe object with environmental variables.
+#' @details Adapted from the pairs help page. Uses panel.cor, and panel.hist, all taken from the help pages for pairs. It is a simplifies version of \code{ pairs.panels}() function of the package \code{psych}.
+#' @returns A scatter plot matrix is drawn in the graphic window. The lower off diagonal draws scatter plots, the diagonal histograms, the upper off diagonal reports the Pearson correlation.
+#' @author Adjusted by L. Mathys, 2006, modified by N.E. Zimmermann
+#' @examples data <- ecospat.testData[,4:8]
+#' cor_plot(data)
+#' @export ecospat.cor.plot
 ecospat.cor.plot <- function(data) {
   pairs(data, lower.panel = panel.smooth, diag.panel = panel.hist, upper.panel = panel.cor)
   

@@ -11,6 +11,32 @@
 ### MESSneg: number of predictors on which there is extrapolation ###
 
 
+#' @name mess_map
+#' @usage mess_map(proj, cal, w = "default")
+#'
+#' ecospat.mess(proj, cal, w = "default")
+#' @title MESS
+#' @description Calculate the MESS (i.e. extrapolation) as in Maxent.
+#' @param proj A dataframe object with x, y and environmental variables, used as projection dataset.
+#' @param cal A dataframe object with x, y and environmental variables, used as calibration dataset.
+#' @param w The weight for each predictor (e.g. variables importance in SDM).
+#' @details Shows the variable that drives the multivariate environmental similarity surface (MESS) value in each grid cell.
+#' @returns \item{MESS}{The mess as calculated in Maxent, i.e. the minimal extrapolation values.}
+#'   \item{MESSw}{The sum of negative MESS values corrected by the total number of predictors. If there are no negative values, MESSw is the mean MESS.}
+#'   \item{MESSneg}{The number of predictors on which there is extrapolation.}
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}. Modified by Daniel Scherrer \email{daniel.j.a.scherrer@gmail.com}
+#' @references Elith, J., M. Kearney and S. Phillips. 2010. The art of modelling range-shifting species. \emph{Methods in ecology and evolution}, \bold{1}, 330-342.
+#' @seealso \code{\link{plot_mess}}
+#' @examples x <- ecospat.testData[c(2,3,4:8)]
+#' proj <- x[1:90,] #A projection dataset.
+#' cal <- x[91:300,] #A calibration dataset
+#'
+#' #Create a MESS object
+#' mess.object <- mess_map (proj, cal, w="default")
+#'
+#' #Plot MESS
+#' plot_mess (mess.object, cex=1, pch=15)
+#' @export ecospat.mess
 ecospat.mess <- function(proj, cal, w = "default") {
   if (!is.matrix(proj)) {
     proj <- as.matrix(proj)
@@ -83,6 +109,31 @@ ecospat.mess <- function(proj, cal, w = "default") {
 ##### values, MESSw is then the mean MESS (red= negative, blue= positive values)###
 ##### MESSneg: number of predictors on which there is extrapolation ###
 
+#' @name plot_mess
+#' @usage plot_mess(mess.object, cex = 1, pch = 15)
+#'
+#' ecospat.plot.mess(mess.object, cex = 1, pch = 15)
+#' @title Plot MESS
+#' @description Plot the MESS extrapolation index onto the geographical space.
+#' @param mess.object A dataframe as returned by the \code{mess_map} function.
+#' @param cex Specify the size of the symbol.
+#' @param pch Specify the point symbols.
+#' @returns Returns a plot of the the MESS extrapolation index onto the geographical space.
+#' @author Blaise Petitpierre \email{bpetitpierre@gmail.com}
+#' @references Elith, J., M. Kearney and S. Phillips. 2010. The art of modelling range-shifting species. \emph{Methods in ecology and evolution}, \bold{1}, 330-342.
+#' @seealso \code{\link{mess_map}}
+#' @examples \donttest{
+#' x <- ecospat.testData[c(2,3,4:8)]
+#' proj <- x[1:90,] #A projection dataset.
+#' cal <- x[91:300,] #A calibration dataset
+#'
+#' #Create a MESS object
+#' mess.object <- mess_map (proj, cal, w="default")
+#'
+#' #Plot MESS
+#' plot_mess (mess.object, cex=1, pch=15)
+#' }
+#' @export ecospat.plot.mess
 ecospat.plot.mess <- function (mess.object, cex = 1, pch = 15) 
 {
   #Plot MESS

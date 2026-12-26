@@ -1,6 +1,6 @@
 # ecospat regression tests
 
-The 47 testthat scripts cover Ensembles of Small Models (ESMs), community cross-validation (CCV), the Boyce index, and the Epred probability transformation. **Science** marks scripts that check expected numerical or statistical behavior. These regressions check the implemented methods on controlled examples.
+The 48 testthat scripts cover Ensembles of Small Models (ESMs), community cross-validation (CCV), the Boyce index, the Epred probability transformation, and public API compatibility. **Science** marks scripts that check expected numerical or statistical behavior. These regressions check the implemented methods on controlled examples.
 
 ## Boyce index
 
@@ -73,6 +73,12 @@ The 47 testthat scripts cover Ensembles of Small Models (ESMs), community cross-
 | [test-ccv-result-assembly.R](testthat/test-ccv-result-assembly.R) | Checks prediction means, site/species/run identity, binary output missingness and the absence of automatic writes. |
 | [test-ccv-public-interface.R](testthat/test-ccv-public-interface.R) | Checks signatures and defaults against help, runs published examples and exercises the default ESM route. |
 | **Science** [test-epred-native.R](testthat/test-epred-native.R) | Checks threshold boundaries, missing values and aggregation, with an optional comparison against biomod2's transformation. |
+
+## Public API compatibility
+
+| Script | Purpose and key assertions |
+| --- | --- |
+| [test-public-names.R](testthat/test-public-names.R) | Checks the exact 136-export set and all 68 historical and canonical pairs for identical functions, exact documented signatures and shared help. |
 
 ## Running the tests
 

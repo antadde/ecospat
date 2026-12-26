@@ -58,6 +58,236 @@
 ##See Also
 #ecospat.ESM.EnsembleModeling
 
+#' @name esm_modeling
+#' @usage esm_modeling(
+#'   data,
+#'   NbRunEval = NULL,
+#'   DataSplit = NULL,
+#'   DataSplitTable = NULL,
+#'   Prevalence = 0.5,
+#'   weighting.score,
+#'   models,
+#'   tune = FALSE,
+#'   modeling.id = as.character(format(Sys.time(), "\%s")),
+#'   models.options = NULL,
+#'   which.biva = NULL,
+#'   parallel = FALSE,
+#'   cleanup = FALSE,
+#'   Yweights = NULL,
+#'   outdir = NULL
+#' )
+#'
+#' ecospat.ESM.Modeling(
+#'   data,
+#'   NbRunEval = NULL,
+#'   DataSplit = NULL,
+#'   DataSplitTable = NULL,
+#'   Prevalence = 0.5,
+#'   weighting.score,
+#'   models,
+#'   tune = FALSE,
+#'   modeling.id = as.character(format(Sys.time(), "\%s")),
+#'   models.options = NULL,
+#'   which.biva = NULL,
+#'   parallel = FALSE,
+#'   cleanup = FALSE,
+#'   Yweights = NULL,
+#'   outdir = NULL
+#' )
+#' @title Fit Bivariate Models for Ensembles of Small Models
+#' @description Fits models for pairs of environmental predictors to construct an ensemble
+#' of small models (ESM). Each pair is fitted using the calibration subsets and
+#' all observations (Lomba et al., 2010; Breiner et al., 2015).
+#' @param data A list with three fields:
+#' \describe{
+#' \item{response}{A complete numeric vector of 0/1 observations containing both classes.}
+#' \item{predictors}{A data frame with at least two finite numeric predictor columns,
+#' one row per response observation, in the same order. Column names must be unique,
+#' nonempty and different from \code{response}.}
+#' \item{species}{A single nonempty character string naming the species.}
+#' }
+#' @param NbRunEval Positive integer number of stratified calibration splits, required when \code{DataSplitTable} is omitted.
+#' @param DataSplit Percentage of observations used for calibration in each
+#' automatic split, strictly between 0 and 100. Required when
+#' \code{DataSplitTable} is omitted.
+#' @param DataSplitTable Logical matrix or data frame with one row per observation, one column per run
+#' and no missing values. \code{TRUE} denotes calibration and \code{FALSE} validation.
+#' Supplied row names must match predictor sites; rows are aligned by name.
+#' Supplied run names must be unique and nonempty; \code{Full} is reserved.
+#' When supplied, this argument takes precedence over \code{NbRunEval} and \code{DataSplit}.
+#' @param Prevalence Target prevalence strictly between 0 and 1 for response weighting.
+#' The default and \code{NULL} both use 0.5. At 0.5, total presence and absence
+#' weights are balanced before integer rounding. Supplied \code{Yweights} take precedence.
+#' @param weighting.score Default metric for subsequent ensemble weighting:
+#' \code{"AUC"}, \code{"SomersD"} (2 AUC minus 1), \code{"Kappa"},
+#' \code{"TSS"} or \code{"Boyce"}. Stored in the modeling result for use by
+#' \code{\link{esm_ensemble_modeling}}.
+#' @param models One or more distinct algorithms: \code{"GLM"}, \code{"GAM"}, \code{"RF"} or \code{"GBM"}.
+#' @param tune Logical; must be \code{FALSE}. Fitting uses the fixed settings in Details.
+#' @param modeling.id Character identifier for the modeling run; defaults to a timestamp in seconds.
+#' @param models.options Must be \code{NULL}; fitting settings are specified in Details.
+#' @param Yweights Optional numeric vector with one finite, nonnegative weight
+#' per response observation, in observation order. RF requires strictly positive
+#' weights. Supplied weights override \code{Prevalence}. Each calibration subset
+#' must contain both response classes with positive weights.
+#' @param which.biva Distinct integer indices of the predictor pairs to fit,
+#' in the order given by \code{combn(names(data$predictors), 2)}.
+#' \code{NULL} selects all pairs.
+#' @param parallel Logical; must be \code{FALSE}. Fitting is sequential.
+#' @param cleanup Retained for compatibility; must be \code{FALSE}.
+#' @param outdir Optional export directory. \code{NULL} keeps results in memory without creating a workspace.
+#' @details An ESM combines models fitted to pairs of predictors using performance-based
+#' weights. With \eqn{p} predictors, there are \eqn{p(p-1)/2} possible unordered
+#' pairs; use \code{which.biva} to select a subset.
+#'
+#' \strong{Workflow:}
+#' \enumerate{
+#'   \item Fit the bivariate models with \code{esm_modeling}.
+#'   \item Combine and evaluate them with
+#'   \code{\link{esm_ensemble_modeling}}, which also returns pooled
+#'   evaluation scores by default.
+#'   \item Project the full-data models with \code{\link{esm_projection}}
+#'   and combine the projections with \code{\link{esm_ensemble_projection}}.
+#' }
+#' Use \code{\link{esm_ensemble_evaluation}} separately if different
+#' pooled metrics or evaluations of individual bivariate models are needed.
+#' @section Calibration partitions and observation weights:
+#'
+#' If \code{DataSplitTable} is omitted, each run samples presences and
+#' absences separately without replacement, using
+#' \code{round(class_size * DataSplit / 100)} calibration observations per
+#' class. Repeated splits may overlap and are generated using the caller's
+#' random number generator. Both response classes must remain in calibration
+#' and evaluation after rounding. Automatic run names are \code{RUN1},
+#' \code{RUN2}, etc.
+#'
+#' Alternatively, supply shared or user-defined partitions. Calibration must
+#' contain both response classes with positive weights; evaluation subsets
+#' may lack a class, in which case some scores are undefined. All observations
+#' and supplied run names are retained. The all-\code{TRUE} column
+#' \code{Full} is appended to fit models on all observations for subsequent
+#' projection. The returned \code{calib.lines} (excluding \code{Full}) can
+#' be reused as \code{DataSplitTable}.
+#'
+#' Unless \code{Yweights} is supplied, prevalence-derived observation weights
+#' are calculated over the complete dataset, multiplied by 10 and rounded.
+#' The default target prevalence of 0.5 balances total presence and absence
+#' weights before rounding; it does not change the observed responses or
+#' their calibration membership.
+#' @section Fitting settings:
+#'
+#' All four algorithms use fixed settings. RF requires \pkg{randomForest};
+#' GBM requires \pkg{gbm} version 2.3.0 or later for weighted internal
+#' cross-validation.
+#' \describe{
+#'   \item{GLM}{Binomial logit with linear and squared terms for the two
+#'   predictors, without interactions or model selection. Fits use
+#'   \code{mustart = 0.5}, \code{epsilon = 1e-8} and at most 50 iterations.}
+#'   \item{GAM}{Binomial logit with additive thin-plate smooths (default
+#'   \code{k = 10}), without interactions or term selection. Fits use
+#'   \code{mgcv::gam}, \code{method = "GCV.Cp"} (UBRE for binomial responses),
+#'   \code{optimizer = c("outer", "newton")}, \code{epsilon = 1e-6},
+#'   \code{maxit = 100} and \code{trace = FALSE}; other options use mgcv defaults.}
+#'   \item{RF}{Two-class \pkg{randomForest} classification with 500 trees,
+#'   \code{mtry = 2} and \code{nodesize = 5}. Each tree draws a calibration-size
+#'   bootstrap sample using observation weights as sampling probabilities,
+#'   without class weights or stratified sampling. Predictions are class-1
+#'   vote proportions, not class labels or out-of-bag predictions.}
+#'   \item{GBM}{Bernoulli models with 2,500 trees, interaction depth 7,
+#'   shrinkage 0.001, minimum node size 5, bag fraction 0.5 and train fraction 1.
+#'   Three unstratified internal cross-validation folds select the
+#'   minimum-deviance tree count using \code{gbm.perf(method = "cv")} for
+#'   each calibration and Full fit. Fitting uses one core,
+#'   \code{keep.data = FALSE} and no monotonic constraints. Predictions use
+#'   \code{type = "response"} and the selected tree count
+#'   (\code{n.trees_optim} in the fitted model). Case weights are passed
+#'   unchanged to gbm, which normalizes them internally.}
+#' }
+#' Use \code{set.seed} before fitting for reproducibility with the same data,
+#' partitions, algorithm order and package versions. Models are fitted by
+#' algorithm; no per-model seeds are imposed and GBM generates its own
+#' internal cross-validation seeds.
+#' @section Unavailable models and predictions:
+#'
+#' Individual fitting, confirmed convergence or prediction failures leave
+#' named unavailable slots and generate a summary warning. Predictions must
+#' contain one finite probability between 0 and 1 per observation; otherwise
+#' the entire prediction vector for that run is unavailable. Successful fits
+#' are retained if prediction fails, and constant probabilities are accepted.
+#' Fitting stops if no run has usable predictions or if global inputs or
+#' calibration specifications are invalid.
+#'
+#' Other fitting warnings remain visible. GAM smoothing-optimizer warnings
+#' alone do not discard an otherwise converged fit; inspect \code{outer.info}
+#' in the fitted GAM when such warnings occur. Ensemble construction can use
+#' partial modeling results, but only members with usable Full models and
+#' predictions can be selected for deployment.
+#' @returns A list for use with \code{\link{esm_ensemble_modeling}} and
+#' \code{\link{esm_projection}}, containing:
+#' \item{mymodels}{Fitted bivariate models indexed by pair ID and run name.
+#' With multiple algorithms, member keys have the form \code{<algorithm>.<pair ID>},
+#' for example \code{RF.6}. Unavailable fits are \code{NULL}.}
+#' \item{predictions}{Unrounded probabilities on the 0--1 scale, one matrix
+#' per member with observations in rows and runs (including \code{Full}) in
+#' columns. Member keys match \code{mymodels}. Unavailable predictions are
+#' \code{NA}; subsequent ensemble construction and projection use a rounded
+#' 0--1000 scale.}
+#' \item{pairs, which.biva}{Predictor names for each pair and the selected pair indices.}
+#' \item{case.weights}{Observation weights used for fitting.}
+#' \item{calib.lines, NbRunEval}{Calibration membership, including the all-\code{TRUE}
+#' \code{Full} column, and the number of evaluation runs.}
+#' \item{failures}{A data frame recording \code{algorithm}, \code{pair.id},
+#' \code{run}, \code{stage} (fitting, convergence or prediction) and \code{reason}.
+#' It has no rows when all runs succeed.}
+#' \item{weighting.score}{The evaluation metric used for ensemble weighting.}
+#' \item{backend, modeling.id, models}{The backend identifier (\code{"native"}),
+#' modeling identifier and fitted algorithms.}
+#' \item{data}{The supplied response, predictors and species name.}
+#' \item{wd}{The normalized export directory, or \code{NULL} when no exports are requested.}
+#' @section Files and side effects:
+#'
+#' With \code{outdir = NULL}, creates no workspace or persistent files.
+#' An explicit \code{outdir} creates the export directory used by subsequent
+#' ensemble modeling and projection calls. Fitted models are returned in memory;
+#' save the result explicitly with \code{saveRDS} for use in a later session.
+#' @author Frank Breiner \email{frank.breiner@wsl.ch} and Mirko Di Febbraro \email{mirkodifebbraro@gmail.com},
+#' with contributions from Olivier Broennimann \email{olivier.broennimann@unil.ch},
+#' Flavien Collart and Antoine Adde \email{antoine.adde@unil.ch}.
+#' @references Lomba, A., L. Pellissier, C.F. Randin, J. Vicente, F. Moreira, J. Honrado and A. Guisan. 2010. Overcoming the rare species modelling paradox: A novel hierarchical framework applied to an Iberian endemic plant.
+#' \emph{Biological Conservation}, \bold{143},2647-2657.
+#'
+#' Breiner F.T., A. Guisan, A. Bergamini and M.P. Nobis. 2015. Overcoming limitations of modelling rare species by using ensembles of small models. \emph{Methods in Ecology and Evolution}, \bold{6},1210-1218.
+#'
+#' Breiner F.T., Nobis M.P., Bergamini A., Guisan A. 2018. Optimizing ensembles of small models for predicting the distribution of species with few occurrences. \emph{Methods in Ecology and Evolution}. \doi{10.1111/2041-210X.12957}
+#' @seealso \code{\link[ecospat]{esm_projection}}, \code{\link[ecospat]{esm_ensemble_modeling}},   \code{\link[ecospat]{esm_ensemble_projection}}, \code{\link[ecospat]{esm_ensemble_evaluation}},
+#' \code{\link[ecospat]{esm_threshold}},\code{\link[ecospat]{esm_var_contrib}},
+#' \code{\link[ecospat]{esm_response_plot}}
+#' @examples # Species occurrence data and three environmental predictors.
+#' data("ecospat.testNiche.inv", package = "ecospat")
+#' predictor_names <- c("aetpet", "gdd", "p")
+#' observations <- ecospat.testNiche.inv
+#' observations <- observations[complete.cases(observations[,
+#'   c("x", "y", "species_occ", predictor_names)]), ]
+#' species_data <- list(response = as.numeric(observations$species_occ),
+#'   predictors = observations[, predictor_names], species = "demo_species")
+#'
+#' # Fit all three pairs using two stratified calibration splits.
+#' set.seed(42)
+#' modeling <- esm_modeling(species_data, NbRunEval = 2,
+#'   DataSplit = 70, models = "GLM", weighting.score = "AUC")
+#' modeling$pairs
+#'
+#' # Construct the ensemble and examine per-run and pooled scores.
+#' ensemble <- esm_ensemble_modeling(modeling)
+#' ensemble$weights
+#' ensemble$ESM.evaluations
+#' ensemble$pooled.evaluation$result$ESM.evaluations
+#'
+#' # Optional: pool and evaluate each bivariate model separately.
+#' pooled <- esm_ensemble_evaluation(modeling, ensemble,
+#'   metrics = c("AUC", "MaxTSS"), EachSmallModels = TRUE)
+#' pooled$ESM.evaluations.bivariate.models
+#' @export ecospat.ESM.Modeling
 ecospat.ESM.Modeling <- function(
     data,
     NbRunEval = NULL,
@@ -326,6 +556,124 @@ ecospat.ESM.Modeling <- function(
 ##See Also
 # ecospat.ESM.Modeling; ecospat.ESM.EnsembleModeling; ecospat.ESM.EnsembleProjection
 
+#' @name esm_projection
+#' @usage esm_projection(
+#'   ESM.modeling.output,
+#'   new.env,
+#'   name.env = NULL,
+#'   models = NULL,
+#'   parallel = FALSE,
+#'   cleanup = FALSE
+#' )
+#'
+#' ecospat.ESM.Projection(
+#'   ESM.modeling.output,
+#'   new.env,
+#'   name.env = NULL,
+#'   models = NULL,
+#'   parallel = FALSE,
+#'   cleanup = FALSE
+#' )
+#' @title Project Bivariate Models onto New Environments
+#' @description Projects fitted bivariate models onto new environmental observations or
+#' rasters for ensembles of small models (ESMs).
+#' @param ESM.modeling.output A fitted-model list returned by \code{\link{esm_modeling}}.
+#' @param new.env Projection predictors as a numeric \code{data.frame},
+#' \code{matrix} or \code{SpatRaster}. Column or layer names must include
+#' all predictors in the fitted pairs. Required raster layer names must
+#' be unique. Predictor order need not match the fitting data.
+#' Missing values are allowed; required tabular predictors must not
+#' contain infinite values.
+#' @param name.env Environment identifier, for example \code{"current"} or
+#' \code{"future"}. \code{NULL} uses \code{"projection"}. If exporting
+#' multiple projections to the same directory, use distinct names.
+#' @param models One or more distinct fitted algorithms from \code{GLM}, \code{GAM}, \code{RF} and \code{GBM}. \code{NULL} selects all fitted algorithms.
+#' @param parallel Logical; must be \code{FALSE}. Projection is sequential.
+#' @param cleanup Retained for compatibility; must be \code{FALSE}.
+#' @details Projection uses only the models fitted to all observations (\code{Full})
+#' by \code{\link{esm_modeling}}, not the models fitted to calibration
+#' subsets. It predicts each available bivariate member of the requested
+#' algorithms, without weighting or combining the predictions. Use
+#' \code{\link{esm_ensemble_projection}} afterwards with the matching
+#' ensemble weights.
+#'
+#' The required predictors must have the same meaning and units as in the
+#' fitting data. Each member selects its two predictors by name.
+#' Missing values in either predictor give missing member predictions,
+#' independently of the values in unrelated predictors.
+#'
+#' Member predictions are probabilities multiplied by 1,000 and rounded.
+#' GLM and GAM use fitted response probabilities, including null-deviance
+#' fits; RF and GBM use the fitting-specific prediction settings described
+#' in \code{\link{esm_modeling}}. Raster prediction uses terra's block
+#' processing and preserves extent, resolution, coordinate reference system
+#' and cell order.
+#'
+#' At least one member must be projectable. Unavailable Full models and
+#' projection failures are recorded in the \code{native.projection}
+#' attribute. A member must return one finite probability between 0 and 1
+#' for each row or raster cell with both required predictors available.
+#' Each selected positive-weight member must be recoverable when constructing
+#' the final ensemble; failure of an excluded member need not prevent
+#' ensemble projection.
+#' @returns A list for use with \code{\link{esm_ensemble_projection}}, containing:
+#' \item{member.predictions}{Named list of member predictions on the rounded
+#' 0--1000 scale, indexed by algorithm and original pair identity (e.g.,
+#' \code{GLM.ESM.BIOMOD.1}). Elements are named numeric vectors for tabular
+#' inputs or single-layer \code{SpatRaster} objects for raster inputs.
+#' Ensemble projection uses these values directly.}
+#' \item{pred.biva}{Paths to the bivariate predictions: GeoTIFF files for raster
+#' inputs, or RData files containing named \code{map} vectors for tabular inputs.
+#' Empty when no export directory is requested.}
+#' \item{proj.name, name.env}{The projection identifier and environment name.}
+#' \item{modeling.id, models, which.biva}{The modeling identifier, projected
+#' algorithms and selected predictor-pair indices.}
+#' \item{NbRunEval}{The number of evaluation runs in the modeling result.}
+#' \item{new.env.raster}{Whether the projection uses raster predictors.}
+#' \item{wd}{The export directory, or \code{NULL} when no exports are requested.}
+#' The \code{native.projection} attribute records observation identities
+#' or raster geometry, unavailable members, and rows with missing required
+#' predictors in tabular projections.
+#' @section Files and side effects:
+#'
+#' By default, no persistent files are created. Raster predictions may use
+#' temporary backing files managed by terra.
+#'
+#' If \code{outdir} was supplied to \code{esm_modeling}, member
+#' predictions are also saved as GeoTIFFs (rasters) or RData files containing
+#' named \code{map} vectors (tabular predictions); paths are returned in
+#' \code{pred.biva}. Raster projection metadata is saved in
+#' \code{ESM_Projections.<name>.<id>.out}, an RData-format archive
+#' containing file references rather than the returned raster objects.
+#' Tabular metadata is returned only. Existing files of the same name are
+#' overwritten. These exports are optional, not required for the default
+#' projection workflow.
+#'
+#' Use \code{saveRDS} to retain returned tabular predictions across sessions,
+#' or \code{terra::writeRaster} to save durable raster outputs.
+#' @section Example workflow:
+#'
+#' After running the example in \code{\link{esm_modeling}}, project the
+#' Full models at the observation sites:
+#' \preformatted{
+#' members <- esm_projection(modeling, species_data$predictors)
+#' head(members$member.predictions[[1]] / 1000)
+#' }
+#' For a spatial projection, supply a \code{SpatRaster} with the required named
+#' predictor layers instead of the predictor table. Combine either type of
+#' projection using \code{\link{esm_ensemble_projection}}.
+#' @author Frank Breiner \email{frank.breiner@wsl.ch},
+#' with contributions from Olivier Broennimann \email{olivier.broennimann@unil.ch},
+#' Flavien Collart and Antoine Adde \email{antoine.adde@unil.ch}.
+#' @references Lomba, A., L. Pellissier, C.F. Randin, J. Vicente, F. Moreira, J. Honrado and A. Guisan. 2010. Overcoming the rare species modelling paradox: A novel hierarchical framework applied to an Iberian endemic plant. \emph{Biological Conservation}, \bold{143},2647-2657.
+#'
+#' Breiner F.T., A. Guisan, A. Bergamini and M.P. Nobis. 2015. Overcoming limitations of modelling rare species by using ensembles of small models. \emph{Methods in Ecology and Evolution}, \bold{6},1210-1218.
+#'
+#' Breiner F.T., Nobis M.P., Bergamini A., Guisan A. 2018. Optimizing ensembles of small models for predicting the distribution of species with few occurrences. \emph{Methods in Ecology and Evolution}. \doi{10.1111/2041-210X.12957}
+#' @seealso \code{\link{esm_modeling}},
+#' \code{\link{esm_ensemble_modeling}},
+#' \code{\link{esm_ensemble_projection}}
+#' @export ecospat.ESM.Projection
 ecospat.ESM.Projection <- function(ESM.modeling.output, new.env, name.env = NULL, models = NULL, parallel = FALSE, cleanup = FALSE) {
   if (!is.list(ESM.modeling.output) || isS4(ESM.modeling.output) ||
       !identical(ESM.modeling.output$backend, "native"))
@@ -482,6 +830,176 @@ ecospat.ESM.Projection <- function(ESM.modeling.output, new.env, name.env = NULL
 ## See also
 # ecospat.ESM.Modeling
 
+#' @name esm_ensemble_modeling
+#' @usage esm_ensemble_modeling(
+#'   ESM.modeling.output,
+#'   weighting.score,
+#'   threshold = NULL,
+#'   models = NULL,
+#'   pooled.evaluation = TRUE
+#' )
+#'
+#' ecospat.ESM.EnsembleModeling(
+#'   ESM.modeling.output,
+#'   weighting.score,
+#'   threshold = NULL,
+#'   models = NULL,
+#'   pooled.evaluation = TRUE
+#' )
+#' @title Construct and Evaluate Ensembles of Small Models
+#' @description Evaluates bivariate models on held-out observations, selects and weights
+#' models, and combines them into algorithm-level and, optionally,
+#' mixed-algorithm ensembles (Lomba et al., 2010; Breiner et al., 2015).
+#' @param ESM.modeling.output A modeling result list returned by \code{\link[ecospat]{esm_modeling}}.
+#' @param weighting.score Evaluation metric for ensemble weighting: \code{"AUC"}, \code{"TSS"}, \code{"Boyce"}, \code{"Kappa"} or \code{"SomersD"}. If omitted, uses the metric stored in \code{ESM.modeling.output}.
+#' @param threshold Single finite numeric cutoff for selecting bivariate-model
+#' and algorithm-level weights. \code{NULL} uses 0.5 for AUC and 0 for the
+#' other metrics. Only strictly positive weights above the cutoff are eligible.
+#' @param models One or more distinct fitted algorithms from \code{"GLM"}, \code{"GAM"}, \code{"RF"} and \code{"GBM"}. \code{NULL} selects all fitted algorithms.
+#' @param pooled.evaluation Logical indicating whether to evaluate predictions
+#' pooled across runs in addition to the per-run evaluations. Defaults to
+#' \code{TRUE}; pooling does not affect model selection or weights.
+#' @details Use this function after \code{\link{esm_modeling}} to construct
+#' ensembles from fitted bivariate models. For each requested algorithm,
+#' eligible bivariate predictions are combined using validation-based weights.
+#' If multiple algorithms are selected, the algorithm-level ensembles are
+#' also combined into a final ensemble (\code{EF}).
+#'
+#' Individual member probabilities are multiplied by 1,000 and rounded before
+#' evaluation and aggregation. Unrounded fitting predictions remain available
+#' in the modeling result. Rounding can introduce ties and affect scores
+#' and weights.
+#' @section Member evaluation and weighting:
+#'
+#' Weights are based on the mean performance of each bivariate member across
+#' evaluation runs (excluding the Full-data fit). The selected metric determines
+#' how these scores are calculated:
+#' \describe{
+#'   \item{AUC}{Validation AUCs are rounded to three decimals, averaged across
+#'   available runs and rounded to four decimals.}
+#'   \item{SomersD}{Twice the four-decimal mean AUC minus one.}
+#'   \item{TSS and Kappa}{For each run, the selected metric is optimized on
+#'   calibration predictions using a rounded 100-point prediction-range
+#'   threshold grid (with special handling for constant predictions and
+#'   short grids). The median of tied optimal cutoffs is applied to the
+#'   validation predictions. Validation scores are rounded to three decimals,
+#'   and their available-run mean to four decimals.}
+#'   \item{Boyce}{Calculated from held-out predictions and the predictions
+#'   at held-out presences, using \code{\link{boyce}}. The mean of
+#'   available validation scores is rounded to four decimals.}
+#' }
+#' Undefined or unavailable validation scores are omitted from the mean.
+#' A member with no defined validation score receives no weight.
+#' The same pair weights are used for each run and the Full-data ensemble.
+#'
+#' A member is eligible only when its weight is finite, strictly positive and
+#' above \code{threshold}, and its Full-data fit and predictions are usable
+#' (with no recorded Full failure). Every requested algorithm must retain at
+#' least one eligible pair. Within a run, weights are renormalized over members
+#' with available predictions; if none are available, predictions remain
+#' \code{NA}. Calibration and validation diagnostics are retained for
+#' unavailable or excluded members where calculable.
+#'
+#' Single-algorithm ensembles return only the retained member weights.
+#' Mixed-algorithm ensembles also retain named zero weights for evaluated
+#' members with usable Full fits and predictions that fail the weight
+#' selection rule; members with undefined weights or unavailable Full results
+#' are omitted. This distinction matters for
+#' \code{\link{esm_var_contrib}}.
+#' @section Algorithm-level and mixed ensembles:
+#'
+#' Each algorithm-level ensemble is evaluated separately on the held-out
+#' observations of each run. AUC is direction-preserving (values below 0.5
+#' are retained and ties receive half credit); SomersD is signed
+#' (2 AUC minus 1). AUC standard errors use the rank-based definition.
+#'
+#' For these ensemble-level scores, the validation cutoff maximizes
+#' sensitivity plus specificity (\code{MaxSens+Spec}); Kappa is evaluated
+#' at that same cutoff, rather than at its own optimum. These are descriptive
+#' held-out evaluation scores, not scores using a cutoff independently
+#' selected on calibration data. This differs from the bivariate TSS and
+#' Kappa weighting procedure described above.
+#'
+#' When multiple algorithms are selected, the mean available per-run score
+#' for the selected weighting metric determines each algorithm's weight.
+#' Nonfinite, nonpositive and below-or-equal-threshold weights are excluded
+#' (set to zero); construction stops if no positive algorithm weight remains.
+#' The final ensemble averages available algorithm-level predictions, with
+#' weights matched by algorithm identity and renormalized at each observation.
+#' @section Pooled evaluation:
+#'
+#' By default, \code{\link{esm_ensemble_evaluation}} is called after
+#' selection, weighting and per-run evaluation, using AUC, SomersD, Boyce,
+#' MaxTSS and MaxKappa. It averages held-out predictions across runs for
+#' each observation before scoring, excluding observations never held out.
+#' This evaluation does not refit models, draw additional random numbers,
+#' replace per-run scores or determine weights.
+#'
+#' Pooled MaxTSS and MaxKappa each optimize their cutoff on the pooled
+#' observations. The mixed-ensemble assessment pools each algorithm first,
+#' then combines their pooled predictions using the stored algorithm weights.
+#' Set \code{pooled.evaluation = FALSE} to disable automatic pooling.
+#' \code{\link{ccv_modeling}} uses per-run evaluation without
+#' automatic ESM pooling. Call the standalone evaluator to choose different
+#' metrics or also evaluate the individual small models.
+#' @returns A list containing:
+#' \item{species}{The species name.}
+#' \item{ESM.fit}{A data frame containing the observed binary response
+#' (\code{resp.var}) and rounded ensemble predictions on the 0--1000 scale.
+#' Each run's predictions cover all modeling observations; \code{Full} columns
+#' contain algorithm-level predictions from full-data fits. Run columns use
+#' sequential labels \code{RUN1}, \code{RUN2}, etc.}
+#' \item{ESM.evaluations}{A data frame of held-out ensemble scores for each
+#' algorithm and run (and \code{EF} for mixed ensembles), including AUC, SomersD,
+#' TSS, Kappa and Boyce. The \code{threshold} column is on the 0--1000 scale.
+#' Full-data fits have no evaluation row.}
+#' \item{weights}{Named bivariate-model weights based on the selected metric;
+#' the stored values are not normalized to sum to one.}
+#' \item{weights.EF}{Two-column table of algorithm identities and their
+#' weights, included when multiple algorithms are selected.}
+#' \item{failed}{Bivariate fitting, convergence or prediction failure records;
+#' successful pairs have \code{"none"} entries.}
+#' \item{bivariate.evaluations}{A data frame of calibration and validation
+#' scores for the selected metric, retaining original pair and run identities
+#' (and algorithm identities when the modeling result includes multiple
+#' algorithms). Full-data records have no validation score.}
+#' \item{pooled.evaluation}{A list with three components:
+#' \describe{
+#' \item{status}{\code{"computed"} for complete pooled results;
+#' \code{"partial"} for incomplete coverage or undefined metrics;
+#' \code{"unavailable"} when no usable pooled evaluation exists; or
+#' \code{"disabled"} when pooling is disabled.}
+#' \item{result}{Pooled scores and predictions in the format returned by
+#' \code{\link{esm_ensemble_evaluation}}, or \code{NULL} when unavailable or disabled.}
+#' \item{reason}{An explanation of the status, or \code{NULL} for computed results.}
+#' }}
+#' The per-run mixed \code{EF} predictions are included in \code{ESM.fit},
+#' but there is no Full combined-EF column. For projection onto new environments,
+#' combine the projected members using the stored weights with
+#' \code{\link{esm_ensemble_projection}}. No member prediction files
+#' are required when using the default in-memory projection workflow.
+#' @section Files and side effects:
+#'
+#' With an explicit modeling \code{outdir}, saves the complete returned list as \code{output} in an RData-format \code{.out}
+#' file in \code{ESM.modeling.output$wd}. Filenames begin with
+#' \code{ESM_EnsembleModeling} and include the weighting score, threshold and
+#' modeling identifier. Existing files with the same name are overwritten.
+#' With the default \code{outdir = NULL}, no archive is written. Save the returned
+#' list explicitly with \code{saveRDS} to retain it across sessions.
+#' @author Frank Breiner \email{frank.breiner@wsl.ch},
+#' with contributions from Olivier Broennimann \email{olivier.broennimann@unil.ch},
+#' Flavien Collart and Antoine Adde \email{antoine.adde@unil.ch}.
+#' @references Lomba, A., L. Pellissier, C.F. Randin, J. Vicente, F. Moreira, J. Honrado and A. Guisan. 2010. Overcoming the rare species modelling paradox: A novel hierarchical framework applied to an Iberian endemic plant. \emph{Biological Conservation}, \bold{143},2647-2657.
+#'
+#' Breiner F.T., A. Guisan, A. Bergamini and M.P. Nobis. 2015. Overcoming limitations of modelling rare species by using ensembles of small models. \emph{Methods in Ecology and Evolution}, \bold{6},1210-1218.
+#'
+#' Breiner F.T., Nobis M.P., Bergamini A., Guisan A. 2018. Optimizing ensembles of small models for predicting the distribution of species with few occurrences. \emph{Methods in Ecology and Evolution}. \doi{10.1111/2041-210X.12957}
+#' @seealso \code{\link{esm_modeling}} (including a complete modeling and
+#' evaluation example), \code{\link{esm_ensemble_evaluation}},
+#' \code{\link{esm_ensemble_projection}},
+#' \code{\link{esm_var_contrib}},
+#' \code{\link{esm_threshold}}
+#' @export ecospat.ESM.EnsembleModeling
 ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, threshold = NULL, models=NULL, pooled.evaluation = TRUE){
   if (!is.list(ESM.modeling.output) || isS4(ESM.modeling.output) ||
       !identical(ESM.modeling.output$backend, "native"))
@@ -892,6 +1410,96 @@ ecospat.ESM.EnsembleModeling <- function(ESM.modeling.output, weighting.score, t
 ## See also
 # ecospat.ESM.Modeling; ecospat.ESM.EnsembleModeling
 
+#' @name esm_ensemble_projection
+#' @usage esm_ensemble_projection(
+#'   ESM.prediction.output,
+#'   ESM.EnsembleModeling.output,
+#'   chosen.models = "all"
+#' )
+#'
+#' ecospat.ESM.EnsembleProjection(
+#'   ESM.prediction.output,
+#'   ESM.EnsembleModeling.output,
+#'   chosen.models = "all"
+#' )
+#' @title Combine Projected Bivariate Models into Ensembles of Small Models
+#' @description Combines projected bivariate predictions using the previously calculated
+#' ensemble weights, for tabular or spatial predictions in new environments.
+#' @param ESM.prediction.output A projection result list returned by \code{\link[ecospat]{esm_projection}}.
+#' @param ESM.EnsembleModeling.output The corresponding ensemble result list returned by \code{\link[ecospat]{esm_ensemble_modeling}}.
+#' @param chosen.models Distinct algorithms available in both input results,
+#' for example \code{c("GLM", "GBM")}, or \code{"all"} (the default) to
+#' project all algorithms selected by ensemble modeling.
+#' @details Use this function after \code{\link{esm_projection}}, with the
+#' corresponding result from \code{\link{esm_ensemble_modeling}}.
+#' Bivariate projections are derived from models fitted to all observations
+#' (\code{Full}); their weights are derived from evaluation runs. No new
+#' models are fitted and no new evaluation weights are calculated.
+#'
+#' \strong{Aggregation:} within each selected algorithm, projected members
+#' are combined by their finite positive weights. If more than one algorithm
+#' is selected and algorithm-level weights are available, a final
+#' \code{EF} ensemble is calculated using the finite positive algorithm
+#' weights. Selected algorithms with zero algorithm-level weight can still
+#' have their own algorithm-level prediction, but do not contribute to
+#' \code{EF}. At each row or raster cell, weights are renormalized over
+#' available predictions; locations with no eligible predictions remain
+#' missing. Thus missing environmental data need not mask an ensemble
+#' prediction if other eligible pairs can predict the location.
+#'
+#' \strong{Member availability:} predictions are matched to weights by
+#' algorithm and original predictor-pair identity, not by their position.
+#' All positive-weight bivariate members for the selected algorithms must
+#' be available as prediction objects or, for older path-only results,
+#' readable files. Missing, duplicate or invalid required members cause an
+#' error; unused or zero-weight members are not required. Native projection
+#' metadata also checks observation identities, tabular missingness against
+#' the required-predictor mask, and raster geometry. A member may have
+#' missing predictions at individual locations without being unavailable as
+#' a whole.
+#'
+#' Member predictions are rounded to the 0--1000 scale; weighted means can
+#' retain fractional values on that scale. Divide the returned predictions
+#' by 1,000 to obtain probabilities on the 0--1 scale.
+#' @returns A data frame or \code{SpatRaster} with one column or layer per selected
+#' algorithm and, for mixed ensembles with algorithm weights, an additional
+#' \code{EF} ensemble. Predictions use the 0--1000 scale and may contain
+#' fractional values. A single-algorithm raster has one prediction layer;
+#' its name need not be the algorithm name. Floating-point raster storage
+#' can introduce small precision differences.
+#' @section Files and side effects:
+#'
+#' Uses returned \code{member.predictions} from
+#' \code{\link{esm_projection}}, without requiring file exports.
+#' Older projection objects lacking \code{member.predictions} use referenced
+#' member files, which must be retained. Final ensemble results are not
+#' automatically saved. Use \code{saveRDS} for tabular results and
+#' \code{terra::writeRaster} for raster predictions that must remain available
+#' across sessions.
+#' @section Example workflow:
+#'
+#' After running the example in \code{\link{esm_modeling}}, the
+#' following returns predicted probabilities at the observation sites
+#' without creating output files:
+#' \preformatted{
+#' members <- esm_projection(modeling, species_data$predictors)
+#' predictions <- esm_ensemble_projection(members, ensemble)
+#' head(predictions / 1000)
+#' }
+#' Use a named environmental \code{SpatRaster} in the first projection call
+#' to obtain a spatial ensemble prediction.
+#' @author Frank Breiner \email{frank.breiner@wsl.ch},
+#' with contributions from Flavien Collart and Antoine Adde \email{antoine.adde@unil.ch}.
+#' @references Lomba, A., L. Pellissier, C.F. Randin, J. Vicente, F. Moreira, J. Honrado and A. Guisan. 2010. Overcoming the rare species modelling paradox: A novel hierarchical framework applied to an Iberian endemic plant. \emph{Biological Conservation}, \bold{143},2647-2657.
+#'
+#' Breiner F.T., A. Guisan, A. Bergamini and M.P. Nobis. 2015. Overcoming limitations of modelling rare species by using ensembles of small models. \emph{Methods in Ecology and Evolution}, \bold{6},1210-1218.
+#'
+#' Breiner F.T., Nobis M.P., Bergamini A., Guisan A. 2018. Optimizing ensembles of small models for predicting the distribution of species with few occurrences. \emph{Methods in Ecology and Evolution}. \doi{10.1111/2041-210X.12957}
+#' @seealso \code{\link{esm_modeling}},
+#' \code{\link{esm_projection}},
+#' \code{\link{esm_ensemble_modeling}},
+#' \code{\link{esm_threshold}}
+#' @export ecospat.ESM.EnsembleProjection
 ecospat.ESM.EnsembleProjection <- function(
     ESM.prediction.output,
     ESM.EnsembleModeling.output,
@@ -1072,6 +1680,26 @@ ecospat.ESM.EnsembleProjection <- function(
 # Engler, R., A. Guisan, and L. Rechsteiner. 2004. An improved approach for predicting the distribution of rare and endangered species from occurrence and pseudo-absence data. Journal of Applied Ecology 41:263-274.
 
 
+#' @name mpa
+#' @usage mpa(Pred, Sp.occ.xy = NULL, perc = 0.9)
+#'
+#' ecospat.mpa(Pred, Sp.occ.xy = NULL, perc = 0.9)
+#' @title Minimal Predicted Area
+#' @description Calculate the minimal predicted area.
+#' @param Pred Numeric or, SpatRaster predicted suitabilities from a SDM prediction.
+#' @param Sp.occ.xy xy-coordinates of the species (if Pred is a RasterLayer or a SpatRaster).
+#' @param perc Percentage of Sp.occ.xy that should be encompassed by the binary map.
+#' @details The minimal predicted area (MPA) is the minimal surface obtained by considering all pixels with predictions above a defined probability threshold (e.g. 0.7) that still encompasses 90 percent of the species` occurrences (Engler et al. 2004).
+#' @returns Returns the minimal predicted area.
+#' @author Frank Breiner \email{frank.breiner@wsl.ch} with the contribution of Flavien Collart
+#' @references Engler, R., A. Guisan and L. Rechsteiner. 2004. An improved approach for predicting the distribution of rare and endangered species from occurrence and pseudo-absence data. \emph{Journal of Applied Ecology}, \bold{41}, 263-274.
+#' @examples data(ecospat.testData)
+#' obs <- (ecospat.testData$glm_Saxifraga_oppositifolia
+#' [which(ecospat.testData$Saxifraga_oppositifolia==1)])
+#'
+#' mpa(obs)
+#' mpa(obs,perc=1) ## 100 percent of the presences encompassed
+#' @export ecospat.mpa
 ecospat.mpa <- function(Pred, Sp.occ.xy = NULL, perc = 0.9) {
   perc <- 1 - perc
   if (!is.null(Sp.occ.xy)) {
@@ -1112,6 +1740,69 @@ ecospat.mpa <- function(Pred, Sp.occ.xy = NULL, perc = 0.9) {
 ##See Also
 # ecospat.ESM.Modeling; ecospat.ESM.EnsembleModeling; ecospat.ESM.EnsembleProjection
 
+#' @name esm_var_contrib
+#' @usage esm_var_contrib(ESM.modeling.output, ESM_EF.output)
+#'
+#' ecospat.ESM.VarContrib(ESM.modeling.output, ESM_EF.output)
+#' @title Relative Predictor Contribution in Ensembles of Small Models
+#' @description Compares the weights of bivariate models that contain or exclude a
+#' predictor, for each selected algorithm.
+#' @param ESM.modeling.output A modeling result list returned by \code{\link[ecospat]{esm_modeling}}.
+#' @param ESM_EF.output The corresponding ensemble result list returned by \code{\link[ecospat]{esm_ensemble_modeling}}.
+#' @details For each predictor and algorithm, contribution is calculated as the ratio
+#' of the mean weight of bivariate members containing that predictor to the
+#' mean weight of members not containing it:
+#' \describe{
+#'   \item{Ratio greater than 1}{Members containing the predictor have
+#'   higher mean weights than those excluding it.}
+#'   \item{Ratio equal to 1}{Both groups have equal mean weights.}
+#'   \item{Ratio below 1}{Members containing the predictor have lower mean
+#'   weights than those excluding it.}
+#' }
+#' The ratio is dimensionless, not a percentage; contributions need not sum
+#' to one and are not restricted to the interval 0--1. They describe the
+#' association between predictor membership and the evaluation-based weights,
+#' not permutation importance, causal effects or isolated predictor effects.
+#' Correlations among predictors and the other predictor in each pair can
+#' influence the ratio.
+#'
+#' \strong{Which members enter the comparison?} Single-algorithm ensembles
+#' use the retained members only. Mixed-algorithm ensembles include known
+#' zero weights assigned to evaluated members excluded during selection;
+#' these zeros enter both the sums and group counts. Unavailable member
+#' weights are not treated as zeros. Mixed calculations require all
+#' predictor pairs, so incomplete pair coverage or missing weights give
+#' undefined contributions.
+#'
+#' For mixed ensembles, \code{EF} is the algorithm-weighted mean of the
+#' algorithm-specific ratios, omitting missing ratios and matching weights
+#' by name. At least three predictors and nonempty comparison groups are
+#' needed to calculate the ratio. An empty group, missing required weights
+#' or a zero denominator gives \code{NA}. Undefined contributions and
+#' nonfinite aggregate results are reported with warnings.
+#'
+#' The calculation uses the native modeling and ensemble result lists,
+#' without refitting. It differs from the ESM contribution measure returned
+#' by \code{\link{ccv_modeling}}, which uses a difference of mean
+#' weights rescaled to 0--1 rather than this ratio.
+#' @returns A data frame with environmental predictors in rows, selected algorithms
+#' in columns and an additional \code{EF} column for mixed-algorithm
+#' ensembles. Undefined contributions are \code{NA}.
+#' @section Example workflow:
+#'
+#' After running the example in \code{\link{esm_modeling}}:
+#' \preformatted{
+#' contributions <- esm_var_contrib(modeling, ensemble)
+#' contributions
+#' }
+#' @author Olivier Broennimann <Olivier.Broennimann@unil.ch>,
+#' with contributions from Heidi Mod \email{Heidi.mod1@gmail.com},
+#' Daniel Scherrer \email{daniel.j.a.scherrer@gmail.com} and Antoine Adde \email{antoine.adde@unil.ch}.
+#' @seealso \code{\link{esm_modeling}},
+#' \code{\link{esm_ensemble_modeling}},
+#' \code{\link{esm_response_plot}},
+#' \code{\link{ccv_modeling}}
+#' @export ecospat.ESM.VarContrib
 ecospat.ESM.VarContrib <- function(ESM.modeling.output,ESM_EF.output) {
   if (isS4(ESM.modeling.output) || !is.list(ESM.modeling.output) ||
       !identical(ESM.modeling.output$backend, "native") ||

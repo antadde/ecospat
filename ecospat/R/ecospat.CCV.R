@@ -397,6 +397,106 @@ utils::globalVariables("case.weights")
 # Daniel Scherrer <daniel.j.a.scherrer@gmail.com>
 
 
+#' @name ccv_create_data_split_table
+#' @usage ccv_create_data_split_table(
+#'   NbRunEval,
+#'   DataSplit,
+#'   validation.method,
+#'   NbSites,
+#'   sp.data = NULL,
+#'   minNbPresences = NULL,
+#'   minNbAbsences = NULL,
+#'   maxNbTry = 1000
+#' )
+#'
+#' ecospat.CCV.createDataSplitTable(
+#'   NbRunEval,
+#'   DataSplit,
+#'   validation.method,
+#'   NbSites,
+#'   sp.data = NULL,
+#'   minNbPresences = NULL,
+#'   minNbAbsences = NULL,
+#'   maxNbTry = 1000
+#' )
+#' @title Create Shared Community Cross-Validation Partitions
+#' @description Creates shared calibration and evaluation site partitions for
+#' community cross-validation (CCV), optionally accounting for species presence
+#' and absence counts in the calibration subsets.
+#' @param NbRunEval Positive integer number of calibration/evaluation runs.
+#' @param DataSplit Target percentage of sites used for calibration, from
+#'   50 to 100. Choose a percentage and number of runs that leave evaluation
+#'   sites in each run (see Details).
+#' @param validation.method Partition method: \code{"cross-validation"} or
+#'   \code{"split-sample"}.
+#' @param NbSites Number of sites; ignored when \code{sp.data} is supplied.
+#' @param sp.data Optional data frame of complete numeric or logical 0/1
+#'   responses, with sites in rows and distinctly named species in columns.
+#' @param minNbPresences,minNbAbsences Minimum numbers of presences and
+#'   absences, respectively, required for each species in every calibration
+#'   subset. Both must be supplied and nonnegative when \code{sp.data} is supplied.
+#' @param maxNbTry Maximum number of partition candidates considered when
+#'   \code{sp.data} is supplied; must be positive and less than \eqn{10^9}.
+#' @details The same site partition is used for all species in each run, so species
+#' predictions can be evaluated together at the community level.
+#'
+#' \strong{Partition methods:}
+#' \describe{
+#'   \item{\code{"split-sample"}}{Independently samples
+#'   \code{round(DataSplit * NbSites / 100)} calibration sites without
+#'   replacement in each run; the remaining sites are used for evaluation.
+#'   Evaluation subsets can overlap across runs. When \code{sp.data} is
+#'   supplied, its number of rows replaces \code{NbSites}.}
+#'   \item{\code{"cross-validation"}}{Randomly assigns sites to
+#'   \code{NbRunEval} groups. Each run uses a rotating combination of
+#'   \code{round(DataSplit * NbRunEval / 100)} groups for calibration and the
+#'   remaining groups for evaluation. For example, five runs with
+#'   \code{DataSplit = 80} use four groups for calibration and one for
+#'   evaluation. Other settings may hold out more than one group per run.}
+#' }
+#' Rounding and group sizes can affect the realized calibration percentage.
+#' In particular, even a percentage below 100 can result in no held-out
+#' sites. Check that each run contains both calibration and evaluation
+#' sites before passing the matrix to \code{\link{ccv_modeling}}.
+#' The partitions are random rather than spatially defined. Use
+#' \code{set.seed} before generating partitions for reproducibility.
+#'
+#' \strong{Optional species constraints:}
+#' When \code{sp.data} is supplied, the function searches for a shared partition
+#' that satisfies the minimum presence and absence counts for as many species
+#' as possible in every calibration run. The first candidate with the highest
+#' number of eligible species is retained. The search stops when all species
+#' meet the constraints or \code{maxNbTry} is reached. Species not meeting
+#' the constraints in the returned partition are reported.
+#'
+#' These constraints apply only to calibration data and do not guarantee
+#' adequate presence or absence counts in the evaluation subsets. To align
+#' them with the modeling requirements, use \code{minNbPredictors} times the
+#' number of predictors for SDMs, or twice \code{minNbPredictors} for bivariate
+#' ESMs. Final species eligibility is determined by
+#' \code{\link{ccv_modeling}}.
+#' @returns A logical matrix with sites in rows and runs in columns. \code{TRUE}
+#' denotes calibration and \code{FALSE} evaluation. Rows follow input site
+#' order. Without species constraints, columns are named \code{_allData_RUN1},
+#' etc.; when \code{sp.data} is supplied, columns are unnamed and can be
+#' named explicitly.
+#'
+#' The matrix can be supplied as \code{DataSplitTable} to
+#' \code{\link{ccv_modeling}} to reuse the same partitions.
+#' @seealso \code{\link{ccv_modeling}},
+#' \code{\link{ccv_community_evaluation_bin}},
+#' \code{\link{ccv_community_evaluation_prob}}
+#' @author Daniel Scherrer, with contributions from Antoine Adde \email{antoine.adde@unil.ch}
+#' and the ecospat contributors.
+#' @examples set.seed(42)
+#' folds <- ccv_create_data_split_table(
+#'   NbRunEval = 2, DataSplit = 75, validation.method = "split-sample",
+#'   NbSites = 40)
+#'
+#' # Calibration and evaluation site counts in each run.
+#' colSums(folds)
+#' colSums(!folds)
+#' @export ecospat.CCV.createDataSplitTable
 ecospat.CCV.createDataSplitTable <- function(NbRunEval, 
                                              DataSplit,
                                              validation.method,
@@ -577,6 +677,221 @@ ecospat.CCV.createDataSplitTable <- function(NbRunEval,
   (is.numeric(x) || is.logical(x)) && !anyNA(x) && all(x %in% 0:1)
 }
 
+#' @name ccv_modeling
+#' @usage ccv_modeling(
+#'   sp.data,
+#'   env.data,
+#'   xy,
+#'   DataSplitTable = NULL,
+#'   DataSplit = 70,
+#'   NbRunEval = 25,
+#'   minNbPredictors = 5,
+#'   validation.method = "cross-validation",
+#'   models.sdm = c("GLM", "RF"),
+#'   models.esm = "GLM",
+#'   modeling.options.sdm = NULL,
+#'   modeling.options.esm = NULL,
+#'   ensemble.metric = "AUC",
+#'   ESM = "YES",
+#'   parallel = FALSE,
+#'   cpus = 4,
+#'   VarImport = 10,
+#'   modeling.id = as.character(format(Sys.time(), "\%s"))
+#' )
+#'
+#' ecospat.CCV.modeling(
+#'   sp.data,
+#'   env.data,
+#'   xy,
+#'   DataSplitTable = NULL,
+#'   DataSplit = 70,
+#'   NbRunEval = 25,
+#'   minNbPredictors = 5,
+#'   validation.method = "cross-validation",
+#'   models.sdm = c("GLM", "RF"),
+#'   models.esm = "GLM",
+#'   modeling.options.sdm = NULL,
+#'   modeling.options.esm = NULL,
+#'   ensemble.metric = "AUC",
+#'   ESM = "YES",
+#'   parallel = FALSE,
+#'   cpus = 4,
+#'   VarImport = 10,
+#'   modeling.id = as.character(format(Sys.time(), "\%s"))
+#' )
+#' @title Species Modeling for Community Cross-Validation
+#' @description Fits species distribution models (SDMs) or ensembles of bivariate
+#' small models (ESMs) for community cross-validation (CCV), using shared
+#' calibration and evaluation sites for all species. In hybrid mode, the modeling
+#' approach is selected separately for each species according to data availability.
+#' @param sp.data Data frame of complete numeric or logical 0/1 responses, with sites in rows and distinctly named species in columns. Species names must remain unique after underscores are replaced by dots.
+#' @param env.data Data frame of complete predictors with rows in the same site order as \code{sp.data}. SDMs accept finite numeric and factor predictors; ESMs require at least two finite numeric predictors.
+#' @param xy Two-column coordinate data frame, with rows in the same site order as \code{sp.data}.
+#' @param DataSplitTable Logical matrix with sites in rows and runs in columns, shared by all species. Rows must follow the order of the responses and predictors. \code{TRUE} denotes calibration and \code{FALSE} evaluation; both subsets must be nonempty in each run. When supplied, its columns determine the number of runs.
+#' @param DataSplit,NbRunEval,validation.method Calibration percentage, number of runs and partition method used when \code{DataSplitTable} is \code{NULL}; see \code{\link{ccv_create_data_split_table}}.
+#' @param minNbPredictors Minimum number of presences and minimum number of absences per predictor in each calibration subset; must exceed one. Multiply this count by the total number of predictors for SDMs and by two for ESMs. For example, with five predictors and \code{minNbPredictors = 5}, an SDM requires at least 25 presences and 25 absences in each calibration run, whereas a bivariate ESM requires at least 10 of each.
+#' @param models.sdm One or more distinct full-predictor algorithms: \code{"GLM"}, \code{"GAM"}, \code{"RF"} or \code{"GBM"}. Multiple algorithms form a weighted SDM ensemble.
+#' @param models.esm One or more bivariate ESM algorithms chosen from \code{"GLM"}, \code{"GAM"}, \code{"RF"} and \code{"GBM"}.
+#' @param modeling.options.sdm,modeling.options.esm Must be \code{NULL}; fitting settings are specified in Details.
+#' @param ensemble.metric Ensemble weighting metric: \code{"AUC"}, \code{"KAPPA"} or \code{"TSS"}. Values are case-sensitive.
+#' @param ESM \code{"NO"}: SDMs only. \code{"ALL"}: ESMs only. \code{"YES"}: SDMs for eligible species and ESMs for species meeting only the ESM requirements. Each species uses the same model type across runs; species ineligible for the selected mode are excluded.
+#' @param parallel,cpus \code{parallel} must be \code{FALSE}. \code{cpus} must be at least one and does not control sequential fitting.
+#' @param VarImport Nonnegative integer number of permutations for SDM variable importance; \code{0} disables this calculation. ESM contributions are weight-based and do not depend on this argument.
+#' @param modeling.id Result identifier; defaults to a timestamp. It does not select an output directory.
+#' @details All species use the same site partitions. Species must satisfy both presence
+#' and absence requirements in every calibration run. Excluded species remain
+#' in \code{speciesData.full}, but not in the modeled-species arrays. Supply at
+#' least one SDM algorithm for \code{ESM = "NO"} or \code{"YES"}.
+#'
+#' Both SDMs and ESMs use the fixed fitting settings described below or in
+#' \code{\link{esm_modeling}}. RF requires \pkg{randomForest}; GBM
+#' requires \pkg{gbm} version 2.3.0 or later. Use \code{set.seed} before
+#' partition generation and modeling for reproducibility.
+#'
+#' For multialgorithm SDMs, scores and weights are rounded before normalization.
+#' At each site, the ensemble averages finite predictions from selected
+#' positive-weight members, renormalizing their weights to sum to one.
+#' If no member is available, the prediction is \code{NA}. Standalone SDMs
+#' require complete prediction vectors; multialgorithm SDMs can use partially
+#' available member predictions. Finite predictions outside the valid probability range
+#' are rejected rather than clipped. Ensemble construction fails if no models
+#' are eligible. ESMs use their own selection, weighting and availability rules;
+#' see \code{\link{esm_ensemble_modeling}}.
+#'
+#' Complete binary observations are required before partition generation and
+#' eligibility checks. Community evaluations retain unavailable prediction sites
+#' and mark undefined prediction-dependent measurements as \code{NA}.
+#'
+#' \strong{Evaluation and thresholds:} SDMs and ESMs use different procedures.
+#' For SDMs, Kappa and TSS cutoffs are optimized separately on calibration
+#' predictions using rounded prediction-range candidates and the median of tied
+#' optimal cutoffs. The cutoffs are applied to held-out predictions, with values
+#' strictly above the cutoff classified as present.
+#'
+#' Bivariate ESM members use their own metric-specific calibration cutoffs before
+#' validation scoring. For algorithm-level and mixed ESM ensembles, per-run
+#' validation uses the cutoff maximizing sensitivity plus specificity
+#' (\code{MaxSens+Spec}); Kappa is calculated at this same cutoff, not at its
+#' own optimum. ESM selection and weighting use validation scores; see
+#' \code{\link{esm_ensemble_modeling}}.
+#'
+#' CCV returns per-run scores and disables automatic pooled ESM evaluation.
+#' For the separate standalone ESM evaluation and training threshold procedures,
+#' see \code{\link{esm_ensemble_evaluation}} and
+#' \code{\link{esm_threshold}}.
+#' @section Native full-predictor SDMs:
+#'
+#' SDMs use all supplied predictors. Numeric and factor predictors are supported;
+#' bivariate ESMs require numeric predictors and use the fitting specifications in
+#' \code{\link{esm_modeling}}.
+#' \describe{
+#' \item{GLM}{Binomial logit with an intercept, linear and squared terms for each
+#' numeric predictor, and parametric factor terms. There are no interactions or
+#' automatic model selection. Fits use \code{mustart = 0.5},
+#' \code{epsilon = 1e-8} and at most 50 iterations.}
+#' \item{GAM}{Binomial logit with additive thin-plate smooths for numeric predictors
+#' (default \code{k = 10}) and parametric factor terms. Fits use
+#' \code{mgcv::gam}, \code{method = "GCV.Cp"} (UBRE for binomial responses),
+#' \code{optimizer = c("outer", "newton")}, \code{epsilon = 1e-6},
+#' \code{maxit = 100} and \code{trace = FALSE}.}
+#' \item{RF}{Two-class \pkg{randomForest} classification with 500 trees,
+#' \code{mtry = 2} and \code{nodesize = 5}. Each tree draws a calibration-size
+#' bootstrap sample with replacement, without class-specific sampling quotas.
+#' SDM RF receives no prevalence or case weights, unlike ESM RF. Predictions are class-1 vote proportions.}
+#' \item{GBM}{Bernoulli models with 2,500 trees, interaction depth 7,
+#' shrinkage 0.001, minimum node size 5, bag fraction 0.5 and train fraction 1.
+#' Three unstratified internal cross-validation folds select the minimum-deviance
+#' tree count via \code{gbm.perf(method = "cv")}. Fitting uses one core and
+#' \code{keep.data = FALSE}; prediction uses the selected tree count and
+#' \code{type = "response"}.}
+#' }
+#' For GLM, GAM and GBM, weights are computed from the complete species response
+#' before partitioning. Majority-class observations have weight 1; minority-class
+#' observations have weight \code{round(n_majority / n_minority)}. Balanced classes
+#' have weight 1. This differs from ESM target-prevalence weighting. SDM prediction
+#' probabilities are multiplied by 1,000 and rounded before evaluation and assembly.
+#' @section Variable contributions:
+#'
+#' For SDMs, permutation importance is calculated separately for each predictor
+#' and run. It measures the change in predictions after permuting the predictor,
+#' using one minus the Pearson correlation between the original and permuted
+#' predictions (negative correlations are set to zero), averaged over \code{VarImport} permutations. Values
+#' are unavailable when \code{VarImport = 0}.
+#'
+#' For ESMs, contribution is calculated from the difference between the mean
+#' weight of bivariate members containing a predictor and the mean weight of all
+#' members. Contributions are then rescaled between 0 and 1 across predictors.
+#' Weights represent performance across runs, so the same contributions are
+#' returned for each run. Genuinely threshold-excluded members contribute zero
+#' weight, whereas unavailable weights or undefined normalization (e.g., all
+#' contributions are equal) yield \code{NA} contributions.
+#'
+#' SDM permutation importance and ESM weight-based contributions measure
+#' different quantities and should not be interpreted as directly comparable.
+#' @returns A list with twelve fields, containing predictions, observations and evaluations
+#' for community analyses rather than fitted model objects for spatial projection.
+#' The fields are returned in the following order:
+#' \item{modeling.id}{The modeling identifier.}
+#' \item{output.files}{Empty character vector retained for structural compatibility.}
+#' \item{speciesData.calibration, speciesData.evaluation}{Compact response arrays:
+#' modeled species by subset position by run.}
+#' \item{speciesData.full}{Site-by-species responses after name normalization,
+#' including excluded species.}
+#' \item{DataSplitTable}{The shared logical calibration matrix.}
+#' \item{singleSpecies.ensembleEvaluationScore}{Array of held-out scores:
+#' metric (KAPPA, TSS, AUC) by modeled species by run.}
+#' \item{singleSpecies.ensembleVariableImportance}{Array of variable
+#' contributions: predictor by modeled species by run. See Variable contributions
+#' for the distinction between SDM and ESM measures.}
+#' \item{singleSpecies.calibrationSites.ensemblePredictions,
+#' singleSpecies.evaluationSites.ensemblePredictions}{Compact prediction arrays
+#' on the rounded 0--1000 scale, with the same axes as the compact response arrays.}
+#' \item{allSites.averagePredictions.cali, allSites.averagePredictions.eval}{Site-by-full-species
+#' matrices averaging available run predictions for each subset. Unavailable
+#' averages can be \code{NaN}.}
+#' Subset positions in the compact arrays correspond to \code{which(DataSplitTable[, run])} for
+#' calibration and its complement for evaluation, with trailing \code{NA} padding
+#' when run sizes differ. Run labels are \code{1}, \code{2}, etc. The result is used
+#' by \code{\link{ccv_community_evaluation_bin}} and
+#' \code{\link{ccv_community_evaluation_prob}}.
+#' @section Files and side effects:
+#'
+#' Returns results in memory without creating files or directories or changing
+#' the working directory. Use \code{saveRDS} and \code{readRDS} to save and restore
+#' the result for subsequent community evaluation.
+#' @references Scherrer, D. et al. (2018). How to best threshold and validate stacked
+#' species assemblages? Community optimisation might hold the answer.
+#' \emph{Methods in Ecology and Evolution}, 9, 2155--2166.
+#' @seealso \code{\link{ccv_create_data_split_table}},
+#' \code{\link{ccv_community_evaluation_bin}},
+#' \code{\link{ccv_community_evaluation_prob}}
+#' @author Daniel Scherrer, with contributions from Flavien Collart, Olivier Broennimann, Antoine Adde \email{antoine.adde@unil.ch}
+#' and the ecospat contributors.
+#' @examples data("ecospat.testData", package = "ecospat")
+#' set.seed(42)
+#' sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
+#' species <- ecospat.testData[sites,
+#'   c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
+#' predictors <- ecospat.testData[sites, c("ddeg", "mind")]
+#' coordinates <- ecospat.testData[sites, c("long", "lat")]
+#' print(table(rowSums(species)))
+#'
+#' # Use the same calibration sites for both species.
+#' folds <- ccv_create_data_split_table(NbRunEval = 1, DataSplit = 75,
+#'   validation.method = "split-sample", NbSites = nrow(species),
+#'   sp.data = species, minNbPresences = 8, minNbAbsences = 8)
+#' colnames(folds) <- "_allData_RUN1"
+#' fit <- ccv_modeling(sp.data = species, env.data = predictors,
+#'   xy = coordinates, DataSplitTable = folds, minNbPredictors = 2,
+#'   ESM = "NO", models.sdm = "GLM", VarImport = 0, modeling.id = "native-glm")
+#' binary <- ccv_community_evaluation_bin(fit, thresholds = "FIXED")
+#' probabilistic <- ccv_community_evaluation_prob(fit,
+#'   community.metrics = "SR.deviation")
+#' # Species-level evaluation and community-level results at held-out sites.
+#' print(fit$singleSpecies.ensembleEvaluationScore[, , 1])
+#' head(binary$CommunityEvaluationMetrics.EvaluationSites[!folds[, 1], "FIXED", , 1])
+#' head(probabilistic$CommunityEvaluationMetrics.EvaluationSites[!folds[, 1], , 1])
+#' @export ecospat.CCV.modeling
 ecospat.CCV.modeling <- function(sp.data, 
                                  env.data, 
                                  xy,
@@ -976,6 +1291,144 @@ ecospat.CCV.modeling <- function(sp.data,
            dimnames=dimnames(x)[1:2]))
 }
 
+#' @name ccv_community_evaluation_bin
+#' @usage ccv_community_evaluation_bin(
+#'   ccv.modeling.data,
+#'   thresholds = c("MAX.KAPPA", "MAX.ROC", "PS_SDM"),
+#'   community.metrics = c("SR.deviation", "Sorensen"),
+#'   parallel = FALSE,
+#'   cpus = 4,
+#'   fix.threshold = 0.5,
+#'   MCE = 5,
+#'   MEM = NULL
+#' )
+#'
+#' ecospat.CCV.communityEvaluation.bin(
+#'   ccv.modeling.data,
+#'   thresholds = c("MAX.KAPPA", "MAX.ROC", "PS_SDM"),
+#'   community.metrics = c("SR.deviation", "Sorensen"),
+#'   parallel = FALSE,
+#'   cpus = 4,
+#'   fix.threshold = 0.5,
+#'   MCE = 5,
+#'   MEM = NULL
+#' )
+#' @title Evaluate Binary Community Predictions
+#' @description Converts species-level probabilities from community
+#' cross-validation (CCV) into presence--absence predictions and evaluates
+#' species richness and composition at calibration and held-out sites.
+#' @param ccv.modeling.data The result returned by \code{\link{ccv_modeling}()}.
+#' @param thresholds One or more thresholding methods: a fixed cutoff
+#' (\code{FIXED}); species-specific cutoffs (\code{MAX.KAPPA},
+#' \code{MAX.ACCURACY}, \code{MAX.TSS}, \code{SENS_SPEC}, \code{MAX.ROC},
+#' \code{OBS.PREVALENCE}, \code{AVG.PROBABILITY}, \code{MCE}); or site-specific
+#' richness-based thresholds (\code{PS_SDM}, \code{MEM}). See Details.
+#' @param community.metrics One or more of \code{SR.deviation}, \code{community.overprediction}, \code{community.underprediction}, \code{community.accuracy}, \code{community.sensitivity}, \code{community.specificity}, \code{community.kappa}, \code{community.tss}, \code{Sorensen}, \code{Jaccard}, \code{Simpson}.
+#' @param parallel,cpus Whether to evaluate in parallel using the optional \pkg{snowfall} package, and the number of workers. Evaluation is sequential when \pkg{snowfall} is unavailable.
+#' @param fix.threshold Probability cutoff strictly between 0 and 1 for \code{FIXED}; predictions equal to the cutoff are classified as present.
+#' @param MCE Percentage strictly between 0 and 100 for the \code{MCE}
+#' threshold. Sets the calibration sensitivity target to
+#' \code{(100-MCE)/100}; for example, \code{MCE = 5} targets a sensitivity
+#' of 0.95 (5\% omission).
+#' @param MEM One predicted richness value per original site, in the same site
+#' order as the modeling data; required for the \code{MEM} method. Richness
+#' predictions should refer to the modeled species pool.
+#' @details Probabilities stored on the 0--1000 scale by
+#' \code{\link{ccv_modeling}} are divided by 1000 before thresholding.
+#' Computations use the modeled species only, and the original site order is
+#' reconstructed using \code{DataSplitTable}.
+#'
+#' \strong{Thresholding methods:}
+#' \describe{
+#'   \item{Fixed cutoff}{\code{FIXED} applies the same probability cutoff to all
+#'   species, sites and runs.}
+#'   \item{Species-specific cutoffs}{A cutoff is determined independently for each
+#'   species and run using calibration data (via
+#'   \code{PresenceAbsence::optimal.thresholds}). The same cutoff is applied to
+#'   the corresponding evaluation predictions.}
+#'   \item{Richness-based thresholds}{Species are ranked by their predicted
+#'   probability at each site. \code{PS_SDM} uses the rounded sum of species
+#'   probabilities as target richness, while \code{MEM} uses rounded supplied
+#'   richness predictions. For \code{PS_SDM}, ties at the cutoff can result in
+#'   more predicted presences than the target richness.}
+#' }
+#'
+#' \strong{Unavailable data:} community metrics require a complete prediction
+#' for the modeled species at a site. Missing or nonfinite predictions are not
+#' treated as absences. \code{FIXED} retains the available species' binary
+#' predictions; richness-based thresholds require complete rankings (and finite
+#' supplied richness for \code{MEM}). Species-specific thresholds require
+#' complete predictions for that species at its calibration sites; otherwise
+#' its cutoff and binary predictions are unavailable for the run.
+#'
+#' Excluded species are not included in metric denominators and remain
+#' \code{NA} in the full-species prediction array. Observed responses must
+#' be complete numeric or logical 0/1 values; structural padding is ignored.
+#' @section Community metrics:
+#'
+#' All metrics compare the observed and predicted communities of modeled species
+#' at each site.
+#' \describe{
+#'   \item{\code{SR.deviation}}{Predicted minus observed species richness.
+#'   Positive values indicate overprediction of richness.}
+#'   \item{\code{community.overprediction}, \code{community.underprediction}}{
+#'   False-positive rate among observed absences and false-negative rate among
+#'   observed presences, respectively.}
+#'   \item{\code{community.accuracy}, \code{community.sensitivity},
+#'   \code{community.specificity}}{Proportion of correct classifications,
+#'   correctly predicted presences and correctly predicted absences,
+#'   respectively (each relative to the relevant set of species).}
+#'   \item{\code{community.kappa}, \code{community.tss}}{Cohen's Kappa and the
+#'   true skill statistic (sensitivity plus specificity minus one).}
+#'   \item{\code{Sorensen}, \code{Jaccard}, \code{Simpson}}{Similarity of observed
+#'   and predicted species assemblages. Simpson similarity is the number of
+#'   shared species divided by the richness of the smaller assemblage.}
+#' }
+#' Rates with zero denominators and undefined Kappa or TSS return \code{NA}.
+#' By convention, Sorensen and Jaccard equal one when both communities are empty;
+#' Simpson equals one when either community is empty. Known empty communities are
+#' distinct from sites with unavailable predictions.
+#' @returns A list with four fields:
+#' \item{DataSplitTable}{The shared calibration matrix.}
+#' \item{CommunityEvaluationMetrics.CalibrationSites,
+#' CommunityEvaluationMetrics.EvaluationSites}{Community scores by site, threshold,
+#' requested metric and run. Values outside the corresponding subset are \code{NA}.}
+#' \item{PA.allSites}{Binary predictions by full species, original site, threshold
+#' and run. Species follow \code{speciesData.full}; run labels follow the compact
+#' arrays. Unavailable predictions are \code{NA}.}
+#' @section Files and side effects:
+#' Returns results without creating files or
+#' directories. Use \code{saveRDS} and \code{readRDS} for user-controlled saving.
+#' @references Scherrer, D. et al. (2018). How to best threshold and validate stacked
+#' species assemblages? Community optimisation might hold the answer.
+#' \emph{Methods in Ecology and Evolution}, 9, 2155--2166.
+#' @seealso \code{\link{ccv_modeling}},
+#' \code{\link{ccv_community_evaluation_prob}}
+#' @author Daniel Scherrer, with contributions from Antoine Adde \email{antoine.adde@unil.ch}
+#' and the ecospat contributors.
+#' @examples data("ecospat.testData", package = "ecospat")
+#' set.seed(42)
+#' sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
+#' species <- ecospat.testData[sites,
+#'   c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
+#' predictors <- ecospat.testData[sites, c("ddeg", "mind")]
+#' coordinates <- ecospat.testData[sites, c("long", "lat")]
+#' print(table(rowSums(species)))
+#'
+#' # Use the same calibration sites for both species.
+#' folds <- ccv_create_data_split_table(NbRunEval = 1, DataSplit = 75,
+#'   validation.method = "split-sample", NbSites = nrow(species),
+#'   sp.data = species, minNbPresences = 8, minNbAbsences = 8)
+#' colnames(folds) <- "_allData_RUN1"
+#' fit <- ccv_modeling(sp.data = species, env.data = predictors,
+#'   xy = coordinates, DataSplitTable = folds, minNbPredictors = 2,
+#'   ESM = "NO", models.sdm = "GLM", VarImport = 0, modeling.id = "native-glm")
+#' evaluation <- ccv_community_evaluation_bin(fit,
+#'   thresholds = "FIXED", community.metrics = c("SR.deviation", "Sorensen"))
+#' # Richness deviation and Sorensen similarity at held-out sites.
+#' head(evaluation$CommunityEvaluationMetrics.EvaluationSites[!folds[, 1],
+#'   "FIXED", , 1])
+#' @export ecospat.CCV.communityEvaluation.bin
 ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
                                                 thresholds= c("MAX.KAPPA", "MAX.ROC","PS_SDM"),
                                                 community.metrics=c("SR.deviation","Sorensen"),
@@ -1626,6 +2079,158 @@ ecospat.CCV.communityEvaluation.bin <- function(ccv.modeling.data,
 #SEE ALSO
 # ecospat.CCV.modelling
 
+#' @name ccv_community_evaluation_prob
+#' @usage ccv_community_evaluation_prob(
+#'   ccv.modeling.data,
+#'   community.metrics = c("SR.deviation", "community.AUC", "Max.Sorensen", "Max.Jaccard",
+#'     "probabilistic.Sorensen", "probabilistic.Jaccard"),
+#'   parallel = FALSE,
+#'   cpus = 4
+#' )
+#'
+#' ecospat.CCV.communityEvaluation.prob(
+#'   ccv.modeling.data,
+#'   community.metrics = c("SR.deviation", "community.AUC", "Max.Sorensen", "Max.Jaccard",
+#'     "probabilistic.Sorensen", "probabilistic.Jaccard"),
+#'   parallel = FALSE,
+#'   cpus = 4
+#' )
+#' @title Evaluate Probabilistic Community Predictions
+#' @description Evaluates species richness and community composition from
+#' community cross-validation (CCV) probability predictions, without requiring a
+#' predefined binary threshold. Calibration and held-out sites are evaluated
+#' separately.
+#' @param ccv.modeling.data The result returned by \code{\link{ccv_modeling}()}.
+#' @param community.metrics Character vector selecting from \code{"SR.deviation"}, \code{"community.AUC"}, \code{"Max.Sorensen"}, \code{"Max.Jaccard"}, \code{"probabilistic.Sorensen"} and \code{"probabilistic.Jaccard"}. See the sections below for the interpretation of the measurements and null-model comparisons.
+#' @param parallel,cpus Whether to evaluate in parallel using the optional \pkg{snowfall} package, and the number of workers. Evaluation is sequential when \pkg{snowfall} is unavailable.
+#' @details Probabilities stored on the 0--1000 scale by
+#' \code{\link{ccv_modeling}} are divided by 1000. Computations use the
+#' modeled species only, and the original site order is reconstructed using
+#' \code{DataSplitTable}. Excluded species contribute neither to metric
+#' denominators nor to null-model species pools. The modeled species pool is
+#' the same across runs.
+#'
+#' Missing or nonfinite predictions are unavailable. Prediction-dependent
+#' measurements are \code{NA} for an incomplete community prediction, but
+#' observed richness (\code{SR.obs}) remains known when requested. Observed
+#' responses must be complete numeric or logical 0/1 values; structural padding
+#' is ignored.
+#' @section Species richness:
+#'
+#' Selecting \code{"SR.deviation"} returns observed richness and predictions
+#' based on the Poisson-binomial distribution (\pkg{poibin}), which assumes
+#' independent Bernoulli species occurrences given their predicted probabilities.
+#' \describe{
+#'   \item{\code{SR.obs}}{Observed number of species.}
+#'   \item{\code{SR.mean}}{Expected richness, equal to the sum of species
+#'   presence probabilities.}
+#'   \item{\code{SR.dev}}{Expected minus observed richness (positive values
+#'   indicate overprediction).}
+#'   \item{\code{SR.sd}}{Standard deviation of predicted richness.}
+#'   \item{\code{SR.prob}}{One-sided cumulative probability: the probability of
+#'   predicted richness at or below the observed value when expected richness
+#'   is at least as large as observed, and at or above the observed value
+#'   otherwise. This differs from the probability of exactly the observed
+#'   richness.}
+#'   \item{\code{SR.imp.*}}{Ratio of the probability of exactly the observed
+#'   richness under the predictions to that under a null model.}
+#' }
+#' @section Community composition:
+#'
+#' \describe{
+#'   \item{\code{community.AUC}}{Directed rank AUC across species at a site:
+#'   the probability that a randomly selected observed-present species receives
+#'   a higher prediction than a randomly selected observed-absent species,
+#'   counting ties as half credit. Both observed classes are required and
+#'   scores below 0.5 are retained. The returned column is \code{Community.AUC}.
+#'   This differs from the species-level AUC across sites.}
+#'   \item{\code{Max.Sorensen}, \code{Max.Jaccard}}{Maximum binary similarity
+#'   at each site across 101 common probability cutoffs from 0 to 1 in steps of
+#'   0.01. The observed community at the site is used to identify the maximum.
+#'   These are descriptive best-agreement scores, not evaluations of a threshold
+#'   selected independently of the observations at that site. Both similarities
+#'   equal one when the observed and thresholded communities are empty.}
+#'   \item{\code{probabilistic.Sorensen}, \code{probabilistic.Jaccard}}{
+#'   Probabilistic similarity measures based on predicted probabilities.
+#'   Let A be the sum of probabilities of observed-present species, and F the
+#'   sum of probabilities of observed-absent species at or above the minimum
+#'   probability of an observed-present species. Sorensen follows Scherrer
+#'   et al. (2020), Equation 9, \eqn{2A/(2A+F)}; Jaccard is \eqn{A/(A+F)}.
+#'   Ties are included. A perfect binary match with at least one observed
+#'   presence returns one. No observed presences or a zero denominator gives
+#'   \code{NA}.}
+#'   \item{\code{composition.imp.*}}{Ratio of the probability of the exact
+#'   observed presence--absence assemblage under the predictions to that under
+#'   a null model. This probability is the product of the presence probabilities
+#'   for observed-present species and the absence probabilities for
+#'   observed-absent species, under the same independence assumption.}
+#' }
+#' @section Null-model comparisons:
+#'
+#' Richness and composition improvement ratios compare the predictions with
+#' three null models:
+#' \describe{
+#'   \item{\code{.05}}{Presence probability 0.5 for every species and site.}
+#'   \item{\code{.average.SR}}{A common presence probability equal to mean
+#'   observed richness divided by the number of modeled species.}
+#'   \item{\code{.prevalence}}{Presence probability for each species equal to
+#'   its observed prevalence.}
+#' }
+#' Mean richness and species prevalences are calculated separately for each
+#' calibration or evaluation subset in each run, using all observations in
+#' that subset, including sites lacking predictions. These are descriptive
+#' reference models, not independently fitted predictions.
+#'
+#' A ratio greater than one means that the predicted probabilities assign a
+#' higher probability to the observed richness or assemblage than the null
+#' model; a ratio of one indicates equal probabilities, and a ratio below one
+#' favors the null model. Zero-denominator comparisons return \code{NA}.
+#' @returns A list with three fields:
+#' \item{DataSplitTable}{The shared calibration matrix.}
+#' \item{CommunityEvaluationMetrics.CalibrationSites,
+#' CommunityEvaluationMetrics.EvaluationSites}{Scores by site, measurement and run,
+#' rounded to three significant digits. Original site order is preserved; values
+#' outside the corresponding subset are \code{NA}. Run labels follow the compact arrays.}
+#' With all metrics selected, there are 16 measurement columns. Selecting
+#' \code{"SR.deviation"} returns the eight richness columns
+#' \code{SR.obs}, \code{SR.mean}, \code{SR.dev}, \code{SR.sd}, \code{SR.prob},
+#' \code{SR.imp.05}, \code{SR.imp.average.SR} and \code{SR.imp.prevalence}.
+#' Selecting any composition metric returns the requested composition columns
+#' (including \code{Community.AUC} when requested) and the three null-model
+#' comparisons \code{composition.imp.05}, \code{composition.imp.average.SR}
+#' and \code{composition.imp.prevalence}.
+#' For binary predictions by species, see
+#' \code{\link{ccv_community_evaluation_bin}}.
+#' @section Files and side effects:
+#' Returns results without creating files or
+#' directories. Use \code{saveRDS} and \code{readRDS} for user-controlled saving.
+#' @references Scherrer, D., Mod, H. K. & Guisan, A. (2020). How to evaluate community predictions without thresholding? \emph{Methods in Ecology and Evolution}, \bold{11}(1), 51--63. \doi{10.1111/2041-210X.13312}
+#' @seealso \code{\link{ccv_modeling}}, \code{\link{ccv_community_evaluation_bin}}
+#' @author Daniel Scherrer, with contributions from Antoine Adde \email{antoine.adde@unil.ch}
+#' and the ecospat contributors.
+#' @examples data("ecospat.testData", package = "ecospat")
+#' set.seed(42)
+#' sites <- sample(seq_len(nrow(ecospat.testData)), size = 96)
+#' species <- ecospat.testData[sites,
+#'   c("Agrostis_capillaris", "Leontodon_hispidus_sl")]
+#' predictors <- ecospat.testData[sites, c("ddeg", "mind")]
+#' coordinates <- ecospat.testData[sites, c("long", "lat")]
+#' print(table(rowSums(species)))
+#'
+#' # Use the same calibration sites for both species.
+#' folds <- ccv_create_data_split_table(NbRunEval = 1, DataSplit = 75,
+#'   validation.method = "split-sample", NbSites = nrow(species),
+#'   sp.data = species, minNbPresences = 8, minNbAbsences = 8)
+#' colnames(folds) <- "_allData_RUN1"
+#' fit <- ccv_modeling(sp.data = species, env.data = predictors,
+#'   xy = coordinates, DataSplitTable = folds, minNbPredictors = 2,
+#'   ESM = "NO", models.sdm = "GLM", VarImport = 0, modeling.id = "native-glm")
+#' evaluation <- ccv_community_evaluation_prob(fit,
+#'   community.metrics = "SR.deviation")
+#' # Observed and expected richness at held-out sites.
+#' head(evaluation$CommunityEvaluationMetrics.EvaluationSites[!folds[, 1],
+#'   c("SR.obs", "SR.mean", "SR.dev", "SR.prob"), 1])
+#' @export ecospat.CCV.communityEvaluation.prob
 ecospat.CCV.communityEvaluation.prob <- function(ccv.modeling.data, 
                                                  community.metrics=c('SR.deviation','community.AUC','Max.Sorensen','Max.Jaccard','probabilistic.Sorensen','probabilistic.Jaccard'), 
                                                  parallel = FALSE, 
