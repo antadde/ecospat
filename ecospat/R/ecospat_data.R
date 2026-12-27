@@ -212,7 +212,7 @@ NULL
 #' @author Olivier Broennimann \email{olivier.broennimann@unil.ch}
 #' @examples data(ecospat_test_env_raster)
 #' env <- terra::unwrap(ecospat_test_env_raster)
-#' plot(env)
+#' terra::plot(env)
 NULL
 
 #' @name ecospat_test_mdr

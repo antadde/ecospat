@@ -25,7 +25,7 @@ A stack of 5 topoclimatic SpatRasters at 250m resolution for the Western Swiss A
 \examples{
 data(ecospat_test_env_raster)
 env <- terra::unwrap(ecospat_test_env_raster)
-plot(env)
+terra::plot(env)
 }
 \references{
 Zimmermann, N.E., F. Kienast. 2009. Predictive mapping of alpine grasslands in Switzerland: Species versus community approach. \emph{Journal of Vegetation Science}, \bold{10}, 469-482.
